@@ -98,6 +98,8 @@ export function FindWorkFeed() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reserveNotice, setReserveNotice] = useState<string | null>(null);
+  const [reservingId, setReservingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const [pickupHubId, setPickupHubId] = useState("");
@@ -142,6 +144,27 @@ export function FindWorkFeed() {
     void loadWork(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickupHubId, destinationHubId, deliveryWindow, corridorOnly]);
+
+  async function handleReserveParcel(item: WorkOpportunity) {
+    setReservingId(item.id);
+    setReserveNotice(null);
+    setErrorMsg(null);
+    try {
+      await apiFetchAuth("/reservations", {
+        method: "POST",
+        body: JSON.stringify({ parcelId: item.id }),
+      });
+      setReserveNotice(
+        `Reserved ${item.trackingCode} for 15 minutes! Head to ${item.pickupHub.code} (${item.pickupHub.name}) to complete handover.`
+      );
+      await loadWork(true);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      await loadWork(true);
+    } finally {
+      setReservingId(null);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -195,6 +218,21 @@ export function FindWorkFeed() {
       )}
 
       {/* Eligibility Block / Error State */}
+      {reserveNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>{reserveNotice}</span>
+          <Link
+            href="/carrier/reservations"
+            className="inline-flex items-center gap-1 font-bold text-[#0b6e4f] hover:underline"
+          >
+            View My Reservations <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      )}
+
       {errorMsg && (
         <div
           role="alert"
@@ -423,8 +461,8 @@ export function FindWorkFeed() {
                     </span>
                   </div>
 
-                  {/* Expandable Hub Address & Operating Hours */}
-                  <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between gap-2">
+                  {/* Expandable Hub Address & Reserve CTA */}
+                  <div className="border-t border-slate-100 pt-2.5 flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -433,11 +471,18 @@ export function FindWorkFeed() {
                       className="text-[11px] font-semibold text-[#0b6e4f] hover:underline inline-flex items-center gap-1"
                     >
                       <Building2 className="h-3.5 w-3.5" />
-                      {isExpanded ? "Hide Hub Addresses" : "View Hub Addresses & Hours"}
+                      {isExpanded ? "Hide Hub Addresses" : "Hub Addresses"}
                     </button>
-                    <span className="text-[10px] font-semibold text-slate-500">
-                      Ready at {item.pickupHub.code}
-                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={reservingId === item.id}
+                      onClick={() => void handleReserveParcel(item)}
+                    >
+                      {reservingId === item.id
+                        ? "Reserving..."
+                        : "Reserve (15 min)"}
+                    </Button>
                   </div>
 
                   {isExpanded && (
