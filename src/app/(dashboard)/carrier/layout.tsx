@@ -1,0 +1,30 @@
+"use client";
+
+import React from "react";
+import { Role } from "@crowdcarry/shared-types";
+import { RoleGuard } from "@/features/auth/RoleGuard";
+import { MarketplaceProfileGate } from "@/features/auth/MarketplaceProfileGate";
+import { RoleShell } from "@/components/dashboard/RoleShell";
+
+const CARRIER_NAV = [
+  { href: "/carrier", label: "Dashboard" },
+  { href: "/become-a-carrier", label: "Eligibility Rules" },
+];
+
+export default function CarrierLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <RoleGuard requiredRole={Role.CARRIER}>
+      <RoleShell
+        roleTitle="Carrier Dashboard"
+        roleBadge={Role.CARRIER}
+        navItems={CARRIER_NAV}
+      >
+        <MarketplaceProfileGate>{children}</MarketplaceProfileGate>
+      </RoleShell>
+    </RoleGuard>
+  );
+}

@@ -1,0 +1,42 @@
+{
+    "name":  "@crowdcarry/web",
+    "version":  "0.1.0",
+    "private":  true,
+    "scripts":  {
+                    "dev":  "next dev -p 3010",
+                    "build":  "npm run build:packages \u0026\u0026 next build",
+                    "start":  "next start -p 3010",
+                    "typecheck":  "npm run build:packages \u0026\u0026 tsc --noEmit",
+                    "lint":  "next lint",
+                    "build:packages":  "npm run build --workspace=@crowdcarry/shared-types \u0026\u0026 npm run build --workspace=@crowdcarry/api-contracts"
+                },
+    "dependencies":  {
+                         "@crowdcarry/api-contracts":  "*",
+                         "@crowdcarry/shared-types":  "*",
+                         "@hookform/resolvers":  "^5.0.1",
+                         "@tanstack/react-query":  "^5.76.1",
+                         "class-variance-authority":  "^0.7.1",
+                         "clsx":  "^2.1.1",
+                         "lucide-react":  "^0.511.0",
+                         "next":  "^15.3.3",
+                         "react":  "^19.0.0",
+                         "react-dom":  "^19.0.0",
+                         "react-hook-form":  "^7.56.4",
+                         "recharts":  "^2.15.3",
+                         "socket.io-client":  "^4.8.1",
+                         "tailwind-merge":  "^3.3.0",
+                         "zod":  "^3.24.2",
+                         "zustand":  "^5.0.5"
+                     },
+    "devDependencies":  {
+                            "@tailwindcss/postcss":  "^4.1.4",
+                            "@types/node":  "^22.15.3",
+                            "@types/react":  "^19.1.2",
+                            "@types/react-dom":  "^19.1.2",
+                            "tailwindcss":  "^4.1.4",
+                            "typescript":  "^5.8.3"
+                        },
+    "workspaces":  [
+                       "packages/*"
+                   ]
+}

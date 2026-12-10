@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+:root {
+  --cc-bg: #f6f8f7;
+  --cc-surface: #ffffff;
+  --cc-ink: #0f1f18;
+  --cc-muted: #52635b;
+  --cc-primary: #0b6e4f;
+  --cc-amber: #d97706;
+  --cc-danger: #dc2626;
+}
+
+body {
+  background-color: var(--cc-bg);
+  color: var(--cc-ink);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

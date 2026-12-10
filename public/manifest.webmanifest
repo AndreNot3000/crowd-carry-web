@@ -1,0 +1,10 @@
+{
+  "name": "CrowdCarry — Citizen Logistics Marketplace",
+  "short_name": "CrowdCarry",
+  "description": "Send packages reliably. Earn from your available vehicle space.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f8f7",
+  "theme_color": "#0b6e4f",
+  "icons": []
+}
