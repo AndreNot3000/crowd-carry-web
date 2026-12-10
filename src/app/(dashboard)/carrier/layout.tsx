@@ -10,6 +10,7 @@ const CARRIER_NAV = [
   { href: "/carrier", label: "Dashboard" },
   { href: "/carrier/work", label: "Find Work" },
   { href: "/carrier/reservations", label: "My Reservations" },
+  { href: "/carrier/digital-id", label: "Digital Carrier ID" },
   { href: "/become-a-carrier", label: "Eligibility Rules" },
 ];
 
