@@ -147,6 +147,70 @@ export const BindHubOperatorSchema = z.object({
   reason: z.string().trim().min(3).max(300).optional(),
 });
 
+export const DELIVERY_WINDOWS = [
+  "SAME_DAY",
+  "NEXT_DAY",
+  "FLEXIBLE_48H",
+] as const;
+
+export const PARCEL_ITEM_CATEGORIES = [
+  "Electronics & Gadgets",
+  "Fashion & Apparel",
+  "Documents & Contracts",
+  "Health & Cosmetics",
+  "Home & Office Supplies",
+  "Auto Parts & Accessories",
+  "Other General Goods",
+] as const;
+
+export const ParcelItemSchema = z.object({
+  description: z.string().trim().min(2, "Item description required").max(160),
+  category: z.enum(PARCEL_ITEM_CATEGORIES),
+  quantity: z.number().int().min(1).max(50),
+  weightKg: z.number().positive("Weight > 0").max(30, "Max 30 kg"),
+  volumeLiter: z.number().positive("Volume > 0").max(300, "Max 300 L"),
+});
+
+export const CreateParcelSchema = z
+  .object({
+    pickupHubId: z.string().uuid("Select Pickup Hub A"),
+    destinationHubId: z.string().uuid("Select Destination Hub B"),
+    recipientName: z.string().trim().min(2, "Receiver name required").max(120),
+    recipientPhone: NigerianPhoneSchema,
+    deliveryWindow: z.enum(DELIVERY_WINDOWS),
+    declaredValueKobo: z.number().int().min(0).max(500_000_000),
+    insured: z.boolean(),
+    prohibitedAttested: z.literal(true, {
+      errorMap: () => ({
+        message: "You must declare that the parcel contains no prohibited items.",
+      }),
+    }),
+    items: z
+      .array(ParcelItemSchema)
+      .min(1, "Add at least one item")
+      .max(20, "Maximum 20 item lines per parcel"),
+  })
+  .refine((data) => data.pickupHubId !== data.destinationHubId, {
+    message: "Pickup Hub A and Destination Hub B must be different.",
+    path: ["destinationHubId"],
+  })
+  .refine(
+    (data) =>
+      data.items.reduce((acc, item) => acc + item.weightKg, 0) <= 30,
+    {
+      message: "Total parcel weight cannot exceed 30 kg.",
+      path: ["items"],
+    }
+  )
+  .refine(
+    (data) =>
+      data.items.reduce((acc, item) => acc + item.volumeLiter, 0) <= 300,
+    {
+      message: "Total parcel volume cannot exceed 300 L.",
+      path: ["items"],
+    }
+  );
+
 export type RequestOtpDto = z.infer<typeof RequestOtpSchema>;
 export type VerifyOtpDto = z.infer<typeof VerifyOtpSchema>;
 export type ParcelQuoteDto = z.infer<typeof ParcelQuoteSchema>;
@@ -155,3 +219,4 @@ export type CarrierOnboardingInput = z.infer<typeof CarrierOnboardingSchema>;
 export type CarrierAvailabilityInput = z.infer<typeof CarrierAvailabilitySchema>;
 export type CreateHubInput = z.infer<typeof CreateHubSchema>;
 export type BindHubOperatorInput = z.infer<typeof BindHubOperatorSchema>;
+export type CreateParcelInput = z.infer<typeof CreateParcelSchema>;
