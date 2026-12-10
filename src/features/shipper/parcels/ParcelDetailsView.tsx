@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
@@ -26,6 +26,7 @@ import {
 } from "../types";
 
 export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const callbackRef =
     searchParams.get("reference") || searchParams.get("trxref") || "";
@@ -33,7 +34,12 @@ export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
   const [parcel, setParcel] = useState<ShipperParcelDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [callbackStatusMsg, setCallbackStatusMsg] = useState<{
+    tone: "info" | "success" | "error";
+    text: string;
+  } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const handledCallbackRef = useRef<string | null>(null);
 
   const loadParcel = useCallback(async () => {
     setLoading(true);
@@ -54,15 +60,42 @@ export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
     void loadParcel();
   }, [loadParcel]);
 
-  // If redirected back from Paystack with ?reference=... / ?trxref=..., trigger server verification once
+  // Verify Paystack redirect callbacks (?reference=... / ?trxref=...) server-side
+  // and surface clear feedback instead of failing silently.
   useEffect(() => {
-    if (!callbackRef) return;
-    apiFetchAuth(`/payments/verify/${encodeURIComponent(callbackRef)}`)
-      .then(() => loadParcel())
-      .catch(() => {
-        // user can inspect status or retry in PayParcelPanel
+    if (!callbackRef || handledCallbackRef.current === callbackRef) return;
+    handledCallbackRef.current = callbackRef;
+
+    setCallbackStatusMsg({
+      tone: "info",
+      text: `Verifying payment reference ${callbackRef} with Paystack...`,
+    });
+
+    apiFetchAuth<{ verified: boolean; status: string; gatewayResponse?: string }>(
+      `/payments/verify/${encodeURIComponent(callbackRef)}`
+    )
+      .then(async (res) => {
+        if (res.verified) {
+          setCallbackStatusMsg({
+            tone: "success",
+            text: `Payment ${callbackRef} verified cleanly and credited to parcel funds.`,
+          });
+        } else {
+          setCallbackStatusMsg({
+            tone: "error",
+            text: `Payment ${callbackRef} is ${res.status}. ${res.gatewayResponse || "Please complete or retry payment."}`,
+          });
+        }
+        await loadParcel();
+        router.replace(`/shipper/parcels/${parcelId}`);
+      })
+      .catch((err) => {
+        setCallbackStatusMsg({
+          tone: "error",
+          text: `Could not verify ${callbackRef}: ${(err as Error).message}`,
+        });
       });
-  }, [callbackRef, loadParcel]);
+  }, [callbackRef, loadParcel, parcelId, router]);
 
   if (loading) {
     return (
@@ -144,6 +177,22 @@ export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
           </div>
         </div>
       </div>
+
+      {/* Paystack Redirect Verification Banner */}
+      {callbackStatusMsg && (
+        <div
+          role={callbackStatusMsg.tone === "error" ? "alert" : "status"}
+          className={`rounded-xl border px-4 py-2.5 text-xs ${
+            callbackStatusMsg.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : callbackStatusMsg.tone === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-900"
+                : "border-slate-200 bg-slate-50 text-slate-800"
+          }`}
+        >
+          {callbackStatusMsg.text}
+        </div>
+      )}
 
       {/* Interactive Paystack Init / Verify Panel */}
       <PayParcelPanel

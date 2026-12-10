@@ -417,6 +417,11 @@ export function HubManagementConsole() {
                     {...form.register("operatingHours.open")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
+                  {form.formState.errors.operatingHours?.open && (
+                    <p role="alert" className="mt-1 text-rose-600">
+                      {form.formState.errors.operatingHours.open.message}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700">
@@ -427,6 +432,11 @@ export function HubManagementConsole() {
                     {...form.register("operatingHours.close")}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2"
                   />
+                  {form.formState.errors.operatingHours?.close && (
+                    <p role="alert" className="mt-1 text-rose-600">
+                      {form.formState.errors.operatingHours.close.message}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -535,6 +545,8 @@ export function HubManagementConsole() {
                         </label>
                         <input
                           type="number"
+                          min={50}
+                          max={1000}
                           value={editGeofence}
                           onChange={(e) =>
                             setEditGeofence(Number(e.target.value))
@@ -548,6 +560,8 @@ export function HubManagementConsole() {
                         </label>
                         <input
                           type="number"
+                          min={10}
+                          max={5000}
                           value={editCapacity}
                           onChange={(e) =>
                             setEditCapacity(Number(e.target.value))

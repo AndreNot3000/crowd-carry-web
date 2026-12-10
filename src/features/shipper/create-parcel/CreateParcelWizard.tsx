@@ -111,12 +111,21 @@ function formatNaira(kobo: number): string {
   }).format(kobo / 100);
 }
 
+function makeDraftKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `parcel-draft-${crypto.randomUUID()}`;
+  }
+  return `parcel-draft-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function CreateParcelWizard() {
   const [hubs, setHubs] = useState<PublicHub[]>([]);
+  const [hubsLoaded, setHubsLoaded] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [createdParcel, setCreatedParcel] =
     useState<CreatedParcelResponse | null>(null);
+  const [draftKey, setDraftKey] = useState<string>(() => makeDraftKey());
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
 
@@ -161,7 +170,8 @@ export function CreateParcelWizard() {
           }
         }
       })
-      .catch((err) => setErrorMsg((err as Error).message));
+      .catch((err) => setErrorMsg((err as Error).message))
+      .finally(() => setHubsLoaded(true));
   }, [form]);
 
   const itemsWatch = form.watch("items");
@@ -232,6 +242,7 @@ export function CreateParcelWizard() {
     try {
       const created = await apiFetchAuth<CreatedParcelResponse>("/parcels", {
         method: "POST",
+        headers: { "Idempotency-Key": draftKey },
         body: JSON.stringify({
           pickupHubId: values.pickupHubId,
           destinationHubId: values.destinationHubId,
@@ -341,6 +352,7 @@ export function CreateParcelWizard() {
                   variant="outline"
                   onClick={() => {
                     form.reset();
+                    setDraftKey(makeDraftKey());
                     setQuote(null);
                     setCreatedParcel(null);
                     setStep(1);
@@ -399,6 +411,15 @@ export function CreateParcelWizard() {
 
       {step === 1 && (
         <div className="space-y-4 text-xs">
+          {hubsLoaded && hubs.length < 2 && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950"
+            >
+              At least two active contracted hubs are required to place a
+              hub-to-hub parcel order. Please check back shortly.
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1 block font-semibold text-slate-700">
@@ -553,7 +574,7 @@ export function CreateParcelWizard() {
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block font-semibold">Weight (kg)</label>
+                  <label className="mb-1 block font-semibold">Line Weight (kg)</label>
                   <input
                     type="number"
                     step="0.1"
@@ -565,7 +586,7 @@ export function CreateParcelWizard() {
                 </div>
                 <div className="sm:col-span-2 flex items-end gap-1.5">
                   <div className="flex-1">
-                    <label className="mb-1 block font-semibold">Vol (L)</label>
+                    <label className="mb-1 block font-semibold">Line Vol (L)</label>
                     <input
                       type="number"
                       step="0.5"

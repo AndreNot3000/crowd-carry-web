@@ -22,6 +22,13 @@ interface VerifyPaymentResponse {
   payment: ParcelPaymentSummary;
 }
 
+function generateAttemptKey(parcelId: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `web-${parcelId}-${crypto.randomUUID()}`;
+  }
+  return `web-${parcelId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function PayParcelPanel({
   parcelId,
   trackingCode,
@@ -38,6 +45,9 @@ export function PayParcelPanel({
   const verifiedPayment = payments?.find((p) => p.status === "VERIFIED");
   const latestPending = payments?.find((p) => p.status === "INITIALIZED");
 
+  const [attemptKey, setAttemptKey] = useState<string>(() =>
+    generateAttemptKey(parcelId)
+  );
   const [activeRef, setActiveRef] = useState<string | null>(
     latestPending?.reference || null
   );
@@ -85,12 +95,12 @@ export function PayParcelPanel({
         typeof window !== "undefined"
           ? `${window.location.origin}/shipper/parcels/${parcelId}`
           : undefined;
-      const idemKey = `web-${parcelId}-${amountKobo}`;
+
       const res = await apiFetchAuth<InitializePaymentResponse>(
         "/payments/initialize",
         {
           method: "POST",
-          headers: { "Idempotency-Key": idemKey },
+          headers: { "Idempotency-Key": attemptKey },
           body: JSON.stringify({
             parcelId,
             ...(callbackUrl ? { callbackUrl } : {}),
@@ -115,6 +125,8 @@ export function PayParcelPanel({
         );
       }
     } catch (err) {
+      // Rotate key so user can retry cleanly if previous key failed/conflicted
+      setAttemptKey(generateAttemptKey(parcelId));
       setErrorMsg((err as Error).message);
     } finally {
       setBusyInit(false);
@@ -135,11 +147,22 @@ export function PayParcelPanel({
         setFeedback(`Payment ${ref} verified! Funds recorded in ledger.`);
         await onPaymentUpdated?.();
       } else {
-        setFeedback(
-          `Gateway status: ${res.status}. ${res.gatewayResponse || "Please complete checkout and retry."}`
-        );
+        if (res.status === "failed" || res.status === "abandoned") {
+          setAttemptKey(generateAttemptKey(parcelId));
+          setActiveRef(null);
+          setAuthUrl(null);
+          setErrorMsg(
+            `Attempt ${ref} ended with status "${res.status}". Click "Initialize Paystack Checkout" to start a fresh payment.`
+          );
+          await onPaymentUpdated?.();
+        } else {
+          setFeedback(
+            `Gateway status: ${res.status}. ${res.gatewayResponse || "Please complete checkout and retry."}`
+          );
+        }
       }
     } catch (err) {
+      setAttemptKey(generateAttemptKey(parcelId));
       setErrorMsg((err as Error).message);
     } finally {
       setBusyVerify(false);
