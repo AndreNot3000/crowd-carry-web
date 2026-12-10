@@ -107,9 +107,51 @@ export const CarrierAvailabilitySchema = z.object({
   homeHubIds: z.array(z.string().uuid()).min(1, "Select at least one home hub"),
 });
 
+export const PRIVATE_PREMISES_TYPES = [
+  "Private Commercial Premises",
+  "Contracted Co-working Premises",
+  "Private Retail Partner Shop",
+  "Private Business Premises",
+  "Private Forecourt Premises",
+  "Contracted Commercial Plaza",
+  "Smart Locker Commercial Kiosk",
+] as const;
+
+export const CreateHubSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9-]{4,16}$/, "Use uppercase hub code e.g. IKJ-07"),
+  name: z.string().trim().min(3, "Hub name required").max(120),
+  city: z.string().trim().min(2, "City required").max(80),
+  address: z.string().trim().min(5, "Street address required").max(200),
+  premisesType: z.enum(PRIVATE_PREMISES_TYPES),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  geofenceRadiusM: z.number().int().min(50).max(1000),
+  operatingHours: z.object({
+    open: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM open time"),
+    close: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM close time"),
+  }),
+  capacity: z.number().int().min(10).max(5000),
+  propertyAgreementSigned: z.literal(true, {
+    errorMap: () => ({
+      message: "Signed private commercial premises agreement is required.",
+    }),
+  }),
+});
+
+export const BindHubOperatorSchema = z.object({
+  userId: z.string().uuid("Select a valid operator user UUID"),
+  reason: z.string().trim().min(3).max(300).optional(),
+});
+
 export type RequestOtpDto = z.infer<typeof RequestOtpSchema>;
 export type VerifyOtpDto = z.infer<typeof VerifyOtpSchema>;
 export type ParcelQuoteDto = z.infer<typeof ParcelQuoteSchema>;
 export type CreateIncidentDto = z.infer<typeof CreateIncidentSchema>;
 export type CarrierOnboardingInput = z.infer<typeof CarrierOnboardingSchema>;
 export type CarrierAvailabilityInput = z.infer<typeof CarrierAvailabilitySchema>;
+export type CreateHubInput = z.infer<typeof CreateHubSchema>;
+export type BindHubOperatorInput = z.infer<typeof BindHubOperatorSchema>;

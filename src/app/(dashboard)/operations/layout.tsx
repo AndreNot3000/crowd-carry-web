@@ -5,7 +5,10 @@ import { Role } from "@crowdcarry/shared-types";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
-const OPS_NAV = [{ href: "/operations", label: "Live Operations" }];
+const OPS_NAV = [
+  { href: "/operations", label: "Live Operations & KYC" },
+  { href: "/operations/hubs", label: "Private Hubs & Operators" },
+];
 
 export default function OperationsLayout({
   children,

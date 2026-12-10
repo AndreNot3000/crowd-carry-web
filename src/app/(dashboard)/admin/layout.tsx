@@ -5,7 +5,10 @@ import { Role } from "@crowdcarry/shared-types";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
-const ADMIN_NAV = [{ href: "/admin", label: "Governance & Roles" }];
+const ADMIN_NAV = [
+  { href: "/admin", label: "Governance & Roles" },
+  { href: "/admin/hubs", label: "Private Hubs & Operators" },
+];
 
 export default function AdminLayout({
   children,
