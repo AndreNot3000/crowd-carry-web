@@ -8,6 +8,7 @@ import { RoleShell } from "@/components/dashboard/RoleShell";
 
 const CARRIER_NAV = [
   { href: "/carrier", label: "Dashboard" },
+  { href: "/carrier/work", label: "Find Work" },
   { href: "/become-a-carrier", label: "Eligibility Rules" },
 ];
 
