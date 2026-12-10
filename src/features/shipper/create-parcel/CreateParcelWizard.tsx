@@ -27,6 +27,7 @@ import { apiFetch, apiFetchAuth } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { QrCodeDisplay } from "@/components/ui/QrCodeDisplay";
+import { PayParcelPanel } from "../components/PayParcelPanel";
 
 interface PublicHub {
   id: string;
@@ -316,10 +317,22 @@ export function CreateParcelWizard() {
                 </div>
               </div>
 
+              <PayParcelPanel
+                parcelId={createdParcel.id}
+                trackingCode={createdParcel.trackingCode}
+                amountKobo={createdParcel.priceTotalKobo}
+              />
+
               <div className="flex flex-wrap gap-2">
                 <Link
-                  href="/shipper"
+                  href={`/shipper/parcels/${createdParcel.id}`}
                   className="rounded-xl bg-[#0b6e4f] px-4 py-2 text-xs font-semibold text-white"
+                >
+                  Open Parcel Details
+                </Link>
+                <Link
+                  href="/shipper/parcels"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                 >
                   View My Parcels
                 </Link>

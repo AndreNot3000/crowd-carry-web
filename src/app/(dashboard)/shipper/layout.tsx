@@ -7,8 +7,10 @@ import { MarketplaceProfileGate } from "@/features/auth/MarketplaceProfileGate";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
 const SHIPPER_NAV = [
-  { href: "/shipper", label: "My Parcels & Overview" },
+  { href: "/shipper", label: "Overview" },
   { href: "/shipper/create", label: "Create Parcel" },
+  { href: "/shipper/parcels", label: "My Parcels" },
+  { href: "/shipper/payments", label: "Payment History" },
   { href: "/apply-carrier", label: "Become a Carrier" },
   { href: "/send-a-package", label: "Shipping Guide" },
 ];
