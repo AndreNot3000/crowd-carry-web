@@ -10,6 +10,7 @@ const HUB_NAV = [
   { href: "/hub", label: "Hub Dashboard" },
   { href: "/hub/incoming", label: "Incoming & Seal Binding" },
   { href: "/hub/scanner", label: "QR Scanner & Handover" },
+  { href: "/hub/delivery", label: "Hub B Arrivals & Delivery" },
   { href: "/hub/offline-queue", label: "Offline Queue & Sync" },
 ];
 

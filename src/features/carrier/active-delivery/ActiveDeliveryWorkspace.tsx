@@ -21,6 +21,7 @@ import { apiFetchAuth } from "@/lib/api-client";
 import { useActiveTripTracker } from "@/hooks/useActiveTripTracker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { DeliveryConfirmationCard } from "./DeliveryConfirmationCard";
 
 interface HubPoint {
   id: string;
@@ -597,6 +598,19 @@ export function ActiveDeliveryWorkspace() {
                       </Button>
                     </div>
                   </div>
+
+                  {/* Final Delivery OTP Confirmation & 2h Fraud Hold */}
+                  <DeliveryConfirmationCard
+                    parcelId={activeDelivery.parcel.id}
+                    trackingCode={activeDelivery.parcel.trackingCode}
+                    sealCode={activeDelivery.parcel.sealCode}
+                    destLat={activeDelivery.parcel.destinationHub.lat}
+                    destLng={activeDelivery.parcel.destinationHub.lng}
+                    onCompleted={() => {
+                      tracker.stopTracking();
+                      void loadActiveDeliveries();
+                    }}
+                  />
                 </CardContent>
               </Card>
             </div>
