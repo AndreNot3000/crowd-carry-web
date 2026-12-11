@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
-  CheckCircle2,
   Clock,
   Copy,
   MapPin,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { apiFetchAuth } from "@/lib/api-client";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { CustodyTimeline } from "@/components/CustodyTimeline";
 import { QrCodeDisplay } from "@/components/ui/QrCodeDisplay";
 import { PayParcelPanel } from "../components/PayParcelPanel";
 import { ShipperLiveTrackingPanel } from "../tracking/ShipperLiveTrackingPanel";
@@ -374,37 +374,15 @@ export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
           <CardHeader className="border-b border-slate-100 pb-3">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-[#0b6e4f]" />
-              Chain-of-Custody &amp; Status Timeline
+              Append-Only SHA-256 Chain of Custody
             </h2>
           </CardHeader>
           <CardContent className="pt-4">
-            {parcel.custodyEvents.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No custody events recorded yet.
-              </p>
-            ) : (
-              <ol className="relative border-l border-emerald-200 pl-4 space-y-4 text-xs">
-                {parcel.custodyEvents.map((ev) => (
-                  <li key={ev.id} className="relative">
-                    <span className="absolute -left-[21px] top-1 flex h-3 w-3 items-center justify-center rounded-full bg-[#0b6e4f] ring-4 ring-white" />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0b6e4f]" />
-                        #{ev.seq} {ev.eventType} ({ev.toStatus || "LOGGED"})
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {new Date(ev.occurredAt).toLocaleString("en-NG")}
-                      </span>
-                    </div>
-                    {ev.notes && (
-                      <p className="mt-0.5 text-[11px] text-slate-600">
-                        {ev.notes}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
+            <CustodyTimeline
+              parcelId={parcel.id}
+              compact
+              legalViewHref={`/shipper/parcels/${parcel.id}/custody`}
+            />
           </CardContent>
         </Card>
       </div>
