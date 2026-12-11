@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetchAuth } from "@/lib/api-client";
-import { uploadFileViaPresign } from "@/lib/upload-client";
+import { computeSha256Hex, uploadFileViaPresign } from "@/lib/upload-client";
+import {
+  enqueueOfflineScan,
+  isBrowserOnline,
+  isLikelyNetworkError,
+  type PendingEvidenceBlob,
+} from "@/lib/offline-queue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
@@ -127,6 +133,7 @@ export function HubIncomingWorkspace() {
   const [evidenceKey, setEvidenceKey] = useState("");
   const [evidenceHash, setEvidenceHash] = useState("");
   const [evidenceFileName, setEvidenceFileName] = useState("");
+  const [pendingPhoto, setPendingPhoto] = useState<PendingEvidenceBlob | null>(null);
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [latInput, setLatInput] = useState("");
   const [lngInput, setLngInput] = useState("");
@@ -140,6 +147,7 @@ export function HubIncomingWorkspace() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<InboundScanResult | null>(null);
+  const [offlineSavedBanner, setOfflineSavedBanner] = useState<string | null>(null);
 
   const loadIncoming = useCallback(async () => {
     setLoading(true);
@@ -219,17 +227,48 @@ export function HubIncomingWorkspace() {
     if (!file) return;
     setUploadingEvidence(true);
     setSubmitError(null);
+    setOfflineSavedBanner(null);
     try {
+      if (!isBrowserOnline()) {
+        const sha256Hash = await computeSha256Hex(file);
+        setPendingPhoto({
+          blob: file,
+          fileName: file.name,
+          mimeType: file.type || "image/jpeg",
+          purpose: "SEAL_EVIDENCE",
+          sha256Hash,
+        });
+        setEvidenceKey("");
+        setEvidenceHash(sha256Hash);
+        setEvidenceFileName(`${file.name} (saved locally for offline sync)`);
+        return;
+      }
+
       const uploaded = await uploadFileViaPresign(file, "SEAL_EVIDENCE");
+      setPendingPhoto(null);
       setEvidenceKey(uploaded.objectKey);
       setEvidenceHash(uploaded.sha256Hash);
       setEvidenceFileName(file.name);
     } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Failed to upload seal evidence photo."
-      );
+      if (isLikelyNetworkError(err)) {
+        const sha256Hash = await computeSha256Hex(file);
+        setPendingPhoto({
+          blob: file,
+          fileName: file.name,
+          mimeType: file.type || "image/jpeg",
+          purpose: "SEAL_EVIDENCE",
+          sha256Hash,
+        });
+        setEvidenceKey("");
+        setEvidenceHash(sha256Hash);
+        setEvidenceFileName(`${file.name} (saved locally for offline sync)`);
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : "Failed to upload seal evidence photo."
+        );
+      }
     } finally {
       setUploadingEvidence(false);
     }
@@ -239,6 +278,7 @@ export function HubIncomingWorkspace() {
     e.preventDefault();
     setSubmitError(null);
     setReceipt(null);
+    setOfflineSavedBanner(null);
 
     const trimmedQr = parcelQrPayload.trim();
     const trimmedTracking = trackingCodeInput.trim().toUpperCase();
@@ -256,7 +296,7 @@ export function HubIncomingWorkspace() {
       setSubmitError("Enter the physical tamper-evident seal code.");
       return;
     }
-    if (!evidenceKey || !evidenceHash) {
+    if ((!evidenceKey && !pendingPhoto) || !evidenceHash) {
       setSubmitError(
         "Upload a verified photograph of the sealed parcel before confirming drop-off."
       );
@@ -269,30 +309,64 @@ export function HubIncomingWorkspace() {
       return;
     }
 
+    const requestPayload = {
+      ...(trimmedQr ? { parcelQrPayload: trimmedQr } : {}),
+      ...(!trimmedQr && selectedParcel?.id
+        ? { parcelId: selectedParcel.id }
+        : {}),
+      ...(!trimmedQr && !selectedParcel?.id && trimmedTracking
+        ? { trackingCode: trimmedTracking }
+        : {}),
+      sealCode: normalizedSeal,
+      ...(evidenceKey ? { evidenceKey } : {}),
+      evidenceHash,
+      lat,
+      lng,
+      deviceId:
+        typeof navigator !== "undefined"
+          ? `web-${navigator.platform || "browser"}`
+          : "web-console",
+      idempotencyKey,
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+    };
+
+    const queueLocally = async () => {
+      const saved = await enqueueOfflineScan({
+        idempotencyKey,
+        scanType: "INBOUND",
+        summaryLabel: `${trimmedTracking || selectedParcel?.trackingCode || "QR Parcel"} · Seal ${normalizedSeal}`,
+        payload: requestPayload,
+        pendingPhoto,
+      });
+      setOfflineSavedBanner(
+        `Saved locally in IndexedDB (${saved.idempotencyKey.slice(0, 18)}…). Status: ${
+          saved.status === "SAVED_LOCALLY"
+            ? "Saved locally"
+            : "Waiting to synchronize"
+        }. Will synchronize automatically when connectivity returns.`
+      );
+      setSelectedParcel(null);
+      setParcelQrPayload("");
+      setTrackingCodeInput("");
+      setSealCode("");
+      setEvidenceKey("");
+      setEvidenceHash("");
+      setEvidenceFileName("");
+      setPendingPhoto(null);
+      setNotes("");
+      setIdempotencyKey(createIdempotencyKey());
+    };
+
     setSubmitting(true);
     try {
+      if (!isBrowserOnline() || (!evidenceKey && pendingPhoto)) {
+        await queueLocally();
+        return;
+      }
+
       const res = await apiFetchAuth<InboundScanResult>("/hubs/scans/inbound", {
         method: "POST",
-        body: JSON.stringify({
-          ...(trimmedQr ? { parcelQrPayload: trimmedQr } : {}),
-          ...(!trimmedQr && selectedParcel?.id
-            ? { parcelId: selectedParcel.id }
-            : {}),
-          ...(!trimmedQr && !selectedParcel?.id && trimmedTracking
-            ? { trackingCode: trimmedTracking }
-            : {}),
-          sealCode: normalizedSeal,
-          evidenceKey,
-          evidenceHash,
-          lat,
-          lng,
-          deviceId:
-            typeof navigator !== "undefined"
-              ? `web-${navigator.platform || "browser"}`
-              : "web-console",
-          idempotencyKey,
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
-        }),
+        body: JSON.stringify(requestPayload),
       });
 
       setReceipt(res);
@@ -303,15 +377,20 @@ export function HubIncomingWorkspace() {
       setEvidenceKey("");
       setEvidenceHash("");
       setEvidenceFileName("");
+      setPendingPhoto(null);
       setNotes("");
       setIdempotencyKey(createIdempotencyKey());
       await loadIncoming();
     } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Inbound check-in failed. Verify geofence, payment status, and seal uniqueness."
-      );
+      if (isLikelyNetworkError(err)) {
+        await queueLocally();
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : "Inbound check-in failed. Verify geofence, payment status, and seal uniqueness."
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -342,6 +421,16 @@ export function HubIncomingWorkspace() {
           </div>
         )}
       </div>
+
+      {offlineSavedBanner && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950"
+        >
+          <div className="font-bold text-amber-900">Queued Offline</div>
+          <p className="mt-1">{offlineSavedBanner}</p>
+        </div>
+      )}
 
       {receipt && (
         <div
@@ -653,10 +742,12 @@ export function HubIncomingWorkspace() {
                       Computing SHA-256 &amp; uploading to private S3/MinIO…
                     </div>
                   )}
-                  {evidenceKey && evidenceHash && (
+                  {(evidenceKey || pendingPhoto) && evidenceHash && (
                     <div className="mt-2 rounded-lg bg-emerald-50 p-2 text-[11px] text-emerald-900">
                       <div className="font-semibold">
-                        Verified Upload: {evidenceFileName || evidenceKey}
+                        {pendingPhoto
+                          ? `Staged Locally: ${evidenceFileName}`
+                          : `Verified Upload: ${evidenceFileName || evidenceKey}`}
                       </div>
                       <div className="mt-0.5 break-all font-mono text-[10px] text-emerald-800">
                         SHA-256: {evidenceHash}

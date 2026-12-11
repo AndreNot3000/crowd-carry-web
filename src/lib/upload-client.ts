@@ -23,7 +23,7 @@ const ALLOWED_TYPES = new Set([
   "application/pdf",
 ]);
 
-async function computeSha256Hex(file: File): Promise<string> {
+export async function computeSha256Hex(file: Blob): Promise<string> {
   const buffer = await file.arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", buffer);
   return Array.from(new Uint8Array(digest))

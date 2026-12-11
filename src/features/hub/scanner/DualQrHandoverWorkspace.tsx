@@ -2,7 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetchAuth } from "@/lib/api-client";
-import { uploadFileViaPresign } from "@/lib/upload-client";
+import { computeSha256Hex, uploadFileViaPresign } from "@/lib/upload-client";
+import {
+  enqueueOfflineScan,
+  isBrowserOnline,
+  isLikelyNetworkError,
+  type PendingEvidenceBlob,
+} from "@/lib/offline-queue";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
@@ -150,6 +156,7 @@ export function DualQrHandoverWorkspace() {
   const [evidenceKey, setEvidenceKey] = useState("");
   const [evidenceHash, setEvidenceHash] = useState("");
   const [evidenceFileName, setEvidenceFileName] = useState("");
+  const [pendingPhoto, setPendingPhoto] = useState<PendingEvidenceBlob | null>(null);
   const [uploadingEvidence, setUploadingEvidence] = useState(false);
 
   const [latInput, setLatInput] = useState("");
@@ -167,6 +174,7 @@ export function DualQrHandoverWorkspace() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<HandoverResponse | null>(null);
+  const [offlineSavedBanner, setOfflineSavedBanner] = useState<string | null>(null);
 
   const loadOutgoing = useCallback(async () => {
     setLoading(true);
@@ -251,17 +259,48 @@ export function DualQrHandoverWorkspace() {
     if (!file) return;
     setUploadingEvidence(true);
     setSubmitError(null);
+    setOfflineSavedBanner(null);
     try {
+      if (!isBrowserOnline()) {
+        const sha256Hash = await computeSha256Hex(file);
+        setPendingPhoto({
+          blob: file,
+          fileName: file.name,
+          mimeType: file.type || "image/jpeg",
+          purpose: "HANDOVER_EVIDENCE",
+          sha256Hash,
+        });
+        setEvidenceKey("");
+        setEvidenceHash(sha256Hash);
+        setEvidenceFileName(`${file.name} (saved locally for offline sync)`);
+        return;
+      }
+
       const uploaded = await uploadFileViaPresign(file, "HANDOVER_EVIDENCE");
+      setPendingPhoto(null);
       setEvidenceKey(uploaded.objectKey);
       setEvidenceHash(uploaded.sha256Hash);
       setEvidenceFileName(file.name);
     } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Failed to upload handover evidence photograph."
-      );
+      if (isLikelyNetworkError(err)) {
+        const sha256Hash = await computeSha256Hex(file);
+        setPendingPhoto({
+          blob: file,
+          fileName: file.name,
+          mimeType: file.type || "image/jpeg",
+          purpose: "HANDOVER_EVIDENCE",
+          sha256Hash,
+        });
+        setEvidenceKey("");
+        setEvidenceHash(sha256Hash);
+        setEvidenceFileName(`${file.name} (saved locally for offline sync)`);
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : "Failed to upload handover evidence photograph."
+        );
+      }
     } finally {
       setUploadingEvidence(false);
     }
@@ -271,6 +310,7 @@ export function DualQrHandoverWorkspace() {
     e.preventDefault();
     setSubmitError(null);
     setOutcome(null);
+    setOfflineSavedBanner(null);
 
     const lat = Number(latInput);
     const lng = Number(lngInput);
@@ -285,7 +325,7 @@ export function DualQrHandoverWorkspace() {
       setSubmitError("Scan or enter the physical tamper-evident seal code.");
       return;
     }
-    if (!evidenceKey || !evidenceHash) {
+    if ((!evidenceKey && !pendingPhoto) || !evidenceHash) {
       setSubmitError(
         "Upload a verified handover photograph before completing handover."
       );
@@ -308,28 +348,60 @@ export function DualQrHandoverWorkspace() {
       return;
     }
 
+    const requestPayload = {
+      parcelQrPayload: parcelQrPayload.trim(),
+      carrierDynamicQr: carrierDynamicQr.trim(),
+      sealCode: sealCode.trim().toUpperCase(),
+      sealIntact,
+      ...(evidenceKey ? { evidenceKey } : {}),
+      evidenceHash,
+      carrierConfirmed,
+      operatorConfirmed,
+      lat,
+      lng,
+      deviceId:
+        typeof navigator !== "undefined"
+          ? `web-scanner-${navigator.platform || "browser"}`
+          : "web-scanner",
+      idempotencyKey,
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
+    };
+
+    const queueLocally = async () => {
+      const saved = await enqueueOfflineScan({
+        idempotencyKey,
+        scanType: "HANDOVER",
+        summaryLabel: `Handover · Seal ${sealCode.trim().toUpperCase()}`,
+        payload: requestPayload,
+        pendingPhoto,
+      });
+      setOfflineSavedBanner(
+        `Saved locally in IndexedDB (${saved.idempotencyKey.slice(0, 18)}…). Note: if connectivity does not return within the carrier QR's ±30s TOTP window, the server will reject the expired token and require a fresh live scan.`
+      );
+      setParcelQrPayload("");
+      setCarrierDynamicQr("");
+      setSealCode("");
+      setSealIntact(true);
+      setEvidenceKey("");
+      setEvidenceHash("");
+      setEvidenceFileName("");
+      setPendingPhoto(null);
+      setCarrierConfirmed(false);
+      setOperatorConfirmed(false);
+      setNotes("");
+      setIdempotencyKey(createIdempotencyKey());
+    };
+
     setSubmitting(true);
     try {
+      if (!isBrowserOnline() || (!evidenceKey && pendingPhoto)) {
+        await queueLocally();
+        return;
+      }
+
       const res = await apiFetchAuth<HandoverResponse>("/hubs/scans/handover", {
         method: "POST",
-        body: JSON.stringify({
-          parcelQrPayload: parcelQrPayload.trim(),
-          carrierDynamicQr: carrierDynamicQr.trim(),
-          sealCode: sealCode.trim().toUpperCase(),
-          sealIntact,
-          evidenceKey,
-          evidenceHash,
-          carrierConfirmed,
-          operatorConfirmed,
-          lat,
-          lng,
-          deviceId:
-            typeof navigator !== "undefined"
-              ? `web-scanner-${navigator.platform || "browser"}`
-              : "web-scanner",
-          idempotencyKey,
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
-        }),
+        body: JSON.stringify(requestPayload),
       });
 
       setOutcome(res);
@@ -340,17 +412,22 @@ export function DualQrHandoverWorkspace() {
       setEvidenceKey("");
       setEvidenceHash("");
       setEvidenceFileName("");
+      setPendingPhoto(null);
       setCarrierConfirmed(false);
       setOperatorConfirmed(false);
       setNotes("");
       setIdempotencyKey(createIdempotencyKey());
       await loadOutgoing();
     } catch (err) {
-      setSubmitError(
-        err instanceof Error
-          ? err.message
-          : "Dual-QR handover failed. Check QR validity, carrier reservation, and hub geofence."
-      );
+      if (isLikelyNetworkError(err)) {
+        await queueLocally();
+      } else {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : "Dual-QR handover failed. Check QR validity, carrier reservation, and hub geofence."
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -382,6 +459,16 @@ export function DualQrHandoverWorkspace() {
           </div>
         )}
       </div>
+
+      {offlineSavedBanner && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950"
+        >
+          <div className="font-bold text-amber-900">Queued Offline</div>
+          <p className="mt-1">{offlineSavedBanner}</p>
+        </div>
+      )}
 
       {outcome && outcome.tamperDetected && (
         <div
@@ -620,10 +707,12 @@ export function DualQrHandoverWorkspace() {
                       Computing SHA-256 &amp; uploading handover evidence…
                     </div>
                   )}
-                  {evidenceKey && evidenceHash && (
+                  {(evidenceKey || pendingPhoto) && evidenceHash && (
                     <div className="mt-2 rounded-lg bg-emerald-50 p-2 text-[11px] text-emerald-900">
                       <div className="font-semibold">
-                        Verified Upload: {evidenceFileName || evidenceKey}
+                        {pendingPhoto
+                          ? `Staged Locally: ${evidenceFileName}`
+                          : `Verified Upload: ${evidenceFileName || evidenceKey}`}
                       </div>
                       <div className="mt-0.5 break-all font-mono text-[10px]">
                         SHA-256: {evidenceHash}
