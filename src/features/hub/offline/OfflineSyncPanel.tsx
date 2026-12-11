@@ -143,6 +143,25 @@ export function OfflineSyncPanel({
 
   return (
     <div className="space-y-3">
+      {lastSummary?.authRequired && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <span>
+            <strong>Session expired:</strong> Your locally saved scans are
+            safely preserved in IndexedDB. Sign in again to resume
+            synchronization.
+          </span>
+          <Link
+            href="/login"
+            className="font-bold text-emerald-800 underline hover:text-emerald-950"
+          >
+            Sign In →
+          </Link>
+        </div>
+      )}
+
       {/* Persistent status strip */}
       <div
         className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${

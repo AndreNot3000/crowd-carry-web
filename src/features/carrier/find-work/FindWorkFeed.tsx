@@ -98,6 +98,7 @@ export function FindWorkFeed() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [reserveError, setReserveError] = useState<string | null>(null);
   const [reserveNotice, setReserveNotice] = useState<string | null>(null);
   const [reservingId, setReservingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -148,7 +149,7 @@ export function FindWorkFeed() {
   async function handleReserveParcel(item: WorkOpportunity) {
     setReservingId(item.id);
     setReserveNotice(null);
-    setErrorMsg(null);
+    setReserveError(null);
     try {
       await apiFetchAuth("/reservations", {
         method: "POST",
@@ -159,7 +160,7 @@ export function FindWorkFeed() {
       );
       await loadWork(true);
     } catch (err) {
-      setErrorMsg((err as Error).message);
+      setReserveError((err as Error).message);
       await loadWork(true);
     } finally {
       setReservingId(null);
@@ -230,6 +231,15 @@ export function FindWorkFeed() {
           >
             View My Reservations <ArrowRight className="h-3.5 w-3.5" />
           </Link>
+        </div>
+      )}
+
+      {reserveError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950"
+        >
+          <strong>Reservation could not be completed:</strong> {reserveError}
         </div>
       )}
 

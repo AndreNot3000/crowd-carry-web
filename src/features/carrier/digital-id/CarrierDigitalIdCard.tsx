@@ -49,6 +49,7 @@ export function CarrierDigitalIdCard() {
   const [rotating, setRotating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(30);
+  const [isExpired, setIsExpired] = useState<boolean>(false);
 
   const fetchDynamicQr = useCallback(async (isRotation = false) => {
     if (isRotation) setRotating(true);
@@ -59,13 +60,18 @@ export function CarrierDigitalIdCard() {
         "/carriers/me/dynamic-qr"
       );
       setData(res);
+      setIsExpired(false);
       const calcLeft = Math.max(
         1,
         Math.ceil((new Date(res.expiresAt).getTime() - Date.now()) / 1000)
       );
       setSecondsLeft(Math.min(res.stepSeconds || 30, calcLeft));
     } catch (err) {
-      setData(null);
+      if (!isRotation) {
+        setData(null);
+      } else {
+        setIsExpired(true);
+      }
       setErrorMsg((err as Error).message);
     } finally {
       setLoading(false);
@@ -77,16 +83,22 @@ export function CarrierDigitalIdCard() {
     void fetchDynamicQr(false);
   }, [fetchDynamicQr]);
 
-  // 1-second live countdown & automatic rotation when 30s TOTP window rolls over
+  // 500ms live countdown & automatic rotation; immediately locks QR if expired (P3-F06)
   useEffect(() => {
     if (!data?.expiresAt) return;
 
+    let rotationTriggered = false;
     const timer = setInterval(() => {
       const leftMs = new Date(data.expiresAt).getTime() - Date.now();
-      if (leftMs <= 400) {
-        void fetchDynamicQr(true);
+      if (leftMs <= 0) {
+        setSecondsLeft(0);
+        setIsExpired(true);
       } else {
         setSecondsLeft(Math.max(1, Math.ceil(leftMs / 1000)));
+      }
+      if (leftMs <= 400 && !rotationTriggered) {
+        rotationTriggered = true;
+        void fetchDynamicQr(true);
       }
     }, 500);
 
@@ -198,11 +210,30 @@ export function CarrierDigitalIdCard() {
           <CardContent className="p-6 space-y-5 bg-white">
             {/* Rotating Dynamic QR + Live Countdown Bar */}
             <div className="flex flex-col items-center space-y-3">
-              <QrCodeDisplay
-                value={data.qrPayload}
-                label={data.digitalBadgeCode}
-                size={210}
-              />
+              <div className="relative">
+                <div className={isExpired ? "blur-sm opacity-30 pointer-events-none select-none" : ""}>
+                  <QrCodeDisplay
+                    value={data.qrPayload}
+                    label={data.digitalBadgeCode}
+                    size={210}
+                  />
+                </div>
+                {isExpired && (
+                  <div
+                    role="status"
+                    className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-white/85 p-4 text-center"
+                  >
+                    <span className="text-xs font-extrabold text-rose-700">
+                      QR Token Expired
+                    </span>
+                    <span className="mt-1 text-[11px] text-slate-600">
+                      {rotating
+                        ? "Fetching fresh 30s token..."
+                        : "Reconnect and tap Rotate QR for a valid code."}
+                    </span>
+                  </div>
+                )}
+              </div>
 
               <div className="w-full max-w-xs space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-semibold">

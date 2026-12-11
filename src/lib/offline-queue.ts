@@ -1,11 +1,13 @@
 "use client";
 
+import { useSessionStore } from "@/stores/session.store";
 import { apiFetchAuth } from "./api-client";
 import { uploadFileViaPresign } from "./upload-client";
 
 const DB_NAME = "crowdcarry_hub_offline_v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "scan_queue";
+const STALE_SYNCING_MS = 60_000;
 
 export const OFFLINE_QUEUE_EVENT = "crowdcarry:offline-queue-updated";
 
@@ -36,6 +38,7 @@ export interface PendingEvidenceBlob {
 
 export interface OfflineScanRecord {
   idempotencyKey: string;
+  operatorUserId: string;
   scanType: OfflineScanKind;
   summaryLabel: string;
   status: OfflineSyncStatus;
@@ -76,9 +79,18 @@ export interface SyncRunSummary {
   replayed: number;
   rejected: number;
   deferredOffline: boolean;
+  authRequired: boolean;
 }
 
 let activeSyncPromise: Promise<SyncRunSummary> | null = null;
+
+function getCurrentOperatorUserId(): string | null {
+  try {
+    return useSessionStore.getState().userId || null;
+  } catch {
+    return null;
+  }
+}
 
 export function isOfflineStorageSupported(): boolean {
   return typeof window !== "undefined" && typeof indexedDB !== "undefined";
@@ -105,7 +117,27 @@ export function isLikelyNetworkError(err: unknown): boolean {
   return false;
 }
 
-export function generateOfflineIdempotencyKey(prefix: "inbound" | "handover"): string {
+export function isLikelyAuthError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status = (err as { status?: number; statusCode?: number }).status ??
+    (err as { statusCode?: number }).statusCode;
+  if (status === 401) return true;
+  if (err instanceof Error) {
+    const msg = err.message.toLowerCase();
+    return (
+      msg.includes("session expired") ||
+      msg.includes("unauthorized") ||
+      msg.includes("authentication required") ||
+      msg.includes("please log in") ||
+      msg.includes("http 401")
+    );
+  }
+  return false;
+}
+
+export function generateOfflineIdempotencyKey(
+  prefix: "inbound" | "handover"
+): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}-${crypto.randomUUID()}`;
   }
@@ -128,12 +160,20 @@ function openQueueDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
+      let store: IDBObjectStore;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        const store = db.createObjectStore(STORE_NAME, {
+        store = db.createObjectStore(STORE_NAME, {
           keyPath: "idempotencyKey",
         });
         store.createIndex("by_status", "status", { unique: false });
         store.createIndex("by_queuedAt", "queuedAt", { unique: false });
+      } else {
+        store = req.transaction!.objectStore(STORE_NAME);
+      }
+      if (!store.indexNames.contains("by_operatorUserId")) {
+        store.createIndex("by_operatorUserId", "operatorUserId", {
+          unique: false,
+        });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -152,21 +192,31 @@ async function runTx<T>(
     const store = tx.objectStore(STORE_NAME);
     const req = executor(store);
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error("IndexedDB request failed."));
+    req.onerror = () =>
+      reject(req.error || new Error("IndexedDB request failed."));
     tx.oncomplete = () => db.close();
     tx.onerror = () => db.close();
     tx.onabort = () => db.close();
   });
 }
 
+/**
+ * Lists offline scans scoped strictly to the currently authenticated hub operator
+ * (P3-F07) so shared hub tablets never mix queues across operators.
+ */
 export async function listOfflineScans(): Promise<OfflineScanRecord[]> {
   if (!isOfflineStorageSupported()) return [];
+  const operatorUserId = getCurrentOperatorUserId();
+  if (!operatorUserId) return [];
+
   const all = await runTx<OfflineScanRecord[]>("readonly", (store) =>
     store.getAll()
   );
-  return all.sort(
-    (a, b) => new Date(b.queuedAt).getTime() - new Date(a.queuedAt).getTime()
-  );
+  return all
+    .filter((item) => item.operatorUserId === operatorUserId)
+    .sort(
+      (a, b) => new Date(b.queuedAt).getTime() - new Date(a.queuedAt).getTime()
+    );
 }
 
 export async function enqueueOfflineScan(input: {
@@ -176,6 +226,11 @@ export async function enqueueOfflineScan(input: {
   payload: Record<string, any>;
   pendingPhoto?: PendingEvidenceBlob | null;
 }): Promise<OfflineScanRecord> {
+  const operatorUserId = getCurrentOperatorUserId();
+  if (!operatorUserId) {
+    throw new Error("Sign in as a Hub Operator before queueing offline scans.");
+  }
+
   const now = new Date().toISOString();
   const idempotencyKey =
     input.idempotencyKey?.trim() ||
@@ -189,6 +244,7 @@ export async function enqueueOfflineScan(input: {
 
   const record: OfflineScanRecord = {
     idempotencyKey,
+    operatorUserId,
     scanType: input.scanType,
     summaryLabel: input.summaryLabel,
     status: initialStatus,
@@ -215,6 +271,13 @@ export async function putOfflineScan(record: OfflineScanRecord): Promise<void> {
 
 export async function removeOfflineScan(idempotencyKey: string): Promise<void> {
   if (!isOfflineStorageSupported()) return;
+  const operatorUserId = getCurrentOperatorUserId();
+  const existing = await runTx<OfflineScanRecord | undefined>("readonly", (s) =>
+    s.get(idempotencyKey)
+  );
+  if (!existing || (operatorUserId && existing.operatorUserId !== operatorUserId)) {
+    return;
+  }
   await runTx("readwrite", (store) => store.delete(idempotencyKey));
   notifyQueueUpdated();
 }
@@ -243,14 +306,39 @@ export async function promoteSavedScansToWaiting(): Promise<number> {
   return saved.length;
 }
 
+/**
+ * Recovers any records left stuck in `SYNCHRONIZING` after a browser crash or
+ * page reload > 60 seconds ago (P3-F07).
+ */
+export async function recoverStuckSynchronizingScans(): Promise<number> {
+  if (!isOfflineStorageSupported()) return 0;
+  const all = await listOfflineScans();
+  const cutoff = Date.now() - STALE_SYNCING_MS;
+  const stuck = all.filter(
+    (item) =>
+      item.status === "SYNCHRONIZING" &&
+      new Date(item.updatedAt).getTime() <= cutoff
+  );
+  for (const item of stuck) {
+    await putOfflineScan({
+      ...item,
+      status: isBrowserOnline() ? "WAITING_TO_SYNC" : "SAVED_LOCALLY",
+    });
+  }
+  return stuck.length;
+}
+
 export async function retryRejectedOfflineScan(
   idempotencyKey: string
 ): Promise<SyncRunSummary | null> {
   if (!isOfflineStorageSupported()) return null;
+  const operatorUserId = getCurrentOperatorUserId();
   const record = await runTx<OfflineScanRecord | undefined>("readonly", (s) =>
     s.get(idempotencyKey)
   );
-  if (!record) return null;
+  if (!record || !operatorUserId || record.operatorUserId !== operatorUserId) {
+    return null;
+  }
 
   await putOfflineScan({
     ...record,
@@ -267,15 +355,18 @@ export async function retryRejectedOfflineScan(
 }
 
 async function runSyncInternal(): Promise<SyncRunSummary> {
-  if (!isOfflineStorageSupported()) {
+  if (!isOfflineStorageSupported() || !getCurrentOperatorUserId()) {
     return {
       attempted: 0,
       confirmed: 0,
       replayed: 0,
       rejected: 0,
       deferredOffline: false,
+      authRequired: false,
     };
   }
+
+  await recoverStuckSynchronizingScans();
 
   const all = await listOfflineScans();
   const pending = all
@@ -294,6 +385,7 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
       replayed: 0,
       rejected: 0,
       deferredOffline: false,
+      authRequired: false,
     };
   }
 
@@ -304,10 +396,10 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
       replayed: 0,
       rejected: 0,
       deferredOffline: true,
+      authRequired: false,
     };
   }
 
-  // Promote any SAVED_LOCALLY records to WAITING_TO_SYNC before sending
   for (const item of pending) {
     if (item.status === "SAVED_LOCALLY") {
       await putOfflineScan({ ...item, status: "WAITING_TO_SYNC" });
@@ -319,6 +411,7 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
   let replayed = 0;
   let rejected = 0;
   let deferredOffline = false;
+  let authRequired = false;
 
   // Step 1: Upload any locally stored evidence photo Blobs before batch API sync
   for (const item of pending) {
@@ -348,6 +441,14 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
         working.pendingPhoto = null;
         await putOfflineScan(working);
       } catch (err) {
+        if (isLikelyAuthError(err)) {
+          authRequired = true;
+          await putOfflineScan({
+            ...working,
+            status: "WAITING_TO_SYNC",
+          });
+          break;
+        }
         if (isLikelyNetworkError(err)) {
           deferredOffline = true;
           await putOfflineScan({
@@ -373,13 +474,14 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
     readyToSync.push(working);
   }
 
-  if (readyToSync.length === 0) {
+  if (authRequired || readyToSync.length === 0) {
     return {
       attempted: pending.length,
       confirmed,
       replayed,
       rejected,
       deferredOffline,
+      authRequired,
     };
   }
 
@@ -446,6 +548,16 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
         }
       }
     } catch (err) {
+      if (isLikelyAuthError(err)) {
+        authRequired = true;
+        for (const item of chunk) {
+          await putOfflineScan({
+            ...item,
+            status: "WAITING_TO_SYNC",
+          });
+        }
+        break;
+      }
       if (isLikelyNetworkError(err)) {
         deferredOffline = true;
         for (const item of chunk) {
@@ -477,6 +589,7 @@ async function runSyncInternal(): Promise<SyncRunSummary> {
     replayed,
     rejected,
     deferredOffline,
+    authRequired,
   };
 }
 

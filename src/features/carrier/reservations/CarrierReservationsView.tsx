@@ -113,16 +113,27 @@ export function CarrierReservationsView() {
     void loadReservations();
   }, [loadReservations]);
 
-  // 1-second ticker for live 15-minute reservation countdown timers
+  // 1-second ticker for live 15-minute reservation countdown timers + auto-refresh on expiry (P3-F09)
   useEffect(() => {
-    const hasActive = items.some((r) => r.status === "ACTIVE");
-    if (!hasActive) return;
+    const activeRows = items.filter((r) => r.status === "ACTIVE");
+    if (activeRows.length === 0) return;
 
+    let refreshScheduled = false;
     const timer = setInterval(() => {
-      setNowMs(Date.now());
+      const now = Date.now();
+      setNowMs(now);
+      if (
+        !refreshScheduled &&
+        activeRows.some((r) => new Date(r.expiresAt).getTime() <= now)
+      ) {
+        refreshScheduled = true;
+        setTimeout(() => {
+          void loadReservations();
+        }, 2000);
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [items]);
+  }, [items, loadReservations]);
 
   async function handleCancel(reservationId: string) {
     setCancellingId(reservationId);
@@ -302,12 +313,16 @@ export function CarrierReservationsView() {
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={cancellingId === res.id}
+                        disabled={cancellingId === res.id || countdown.expired}
                         onClick={() => void handleCancel(res.id)}
                         className="text-rose-700 border-rose-200 hover:bg-rose-50"
                       >
                         <XCircle className="h-3.5 w-3.5" />
-                        {cancellingId === res.id ? "Cancelling..." : "Cancel Hold"}
+                        {countdown.expired
+                          ? "Expired"
+                          : cancellingId === res.id
+                            ? "Cancelling..."
+                            : "Cancel Hold"}
                       </Button>
                     </div>
                   </CardContent>
