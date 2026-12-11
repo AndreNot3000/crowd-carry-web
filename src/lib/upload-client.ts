@@ -39,6 +39,10 @@ export async function uploadFileViaPresign(
     | "CARRIER_PROFILE_PHOTO"
     | "VEHICLE_PHOTO"
     | "VEHICLE_DOCUMENT"
+    | "SEAL_EVIDENCE"
+    | "HANDOVER_EVIDENCE"
+    | "DELIVERY_PROOF"
+    | "INCIDENT_EVIDENCE"
 ): Promise<{ objectKey: string; sha256Hash: string; detectedMime: string }> {
   if (!ALLOWED_TYPES.has(file.type)) {
     throw new Error("Unsupported file type. Upload JPEG, PNG, WEBP, or PDF.");

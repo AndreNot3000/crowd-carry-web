@@ -5,7 +5,10 @@ import { Role } from "@crowdcarry/shared-types";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
-const HUB_NAV = [{ href: "/hub", label: "Hub Dashboard" }];
+const HUB_NAV = [
+  { href: "/hub", label: "Hub Dashboard" },
+  { href: "/hub/incoming", label: "Incoming & Seal Binding" },
+];
 
 export default function HubLayout({ children }: { children: React.ReactNode }) {
   return (
