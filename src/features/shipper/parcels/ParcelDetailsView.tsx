@@ -18,6 +18,7 @@ import { apiFetchAuth } from "@/lib/api-client";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { QrCodeDisplay } from "@/components/ui/QrCodeDisplay";
 import { PayParcelPanel } from "../components/PayParcelPanel";
+import { ShipperLiveTrackingPanel } from "../tracking/ShipperLiveTrackingPanel";
 import {
   formatNaira,
   parcelBadgeClass,
@@ -290,6 +291,25 @@ export function ParcelDetailsView({ parcelId }: { parcelId: string }) {
           </CardContent>
         </Card>
       </div>
+
+      {/* Live Tracking Corridor Map (Socket.IO + Google Maps / Vector Fallback) */}
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+            <MapPin className="h-4 w-4 text-[#0b6e4f]" />
+            Live Parcel Tracking &amp; Corridor Map
+          </h2>
+          <Link
+            href={`/shipper/parcels/${parcel.id}/tracking`}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#0b6e4f] hover:bg-emerald-100"
+          >
+            Open Full-Screen Live Map →
+          </Link>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <ShipperLiveTrackingPanel parcelId={parcel.id} compact />
+        </CardContent>
+      </Card>
 
       {/* Financial Specs, Items & Custody Timeline */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

@@ -7,6 +7,7 @@ import { RoleShell } from "@/components/dashboard/RoleShell";
 
 const OPS_NAV = [
   { href: "/operations", label: "Live Operations & KYC" },
+  { href: "/operations/tracking", label: "Live Tracking Map" },
   { href: "/operations/hubs", label: "Private Hubs & Operators" },
 ];
 
