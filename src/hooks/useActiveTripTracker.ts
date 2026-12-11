@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetchAuth } from "@/lib/api-client";
+import { useSessionStore } from "@/stores/session.store";
 
 export type TrackerStatus =
   | "idle"
@@ -53,14 +54,14 @@ interface UseActiveTripTrackerOptions {
 
 const MAX_BUFFERED_PINGS = 100;
 
-function bufferStorageKey(parcelId: string): string {
-  return `cc_gps_buffer:${parcelId}`;
+function bufferStorageKey(userId: string, parcelId: string): string {
+  return `cc_gps_buffer:${userId}:${parcelId}`;
 }
 
-function readBufferedPings(parcelId: string): BufferedGpsPing[] {
-  if (typeof window === "undefined") return [];
+function readBufferedPings(userId: string | null, parcelId: string): BufferedGpsPing[] {
+  if (typeof window === "undefined" || !userId) return [];
   try {
-    const raw = window.localStorage.getItem(bufferStorageKey(parcelId));
+    const raw = window.localStorage.getItem(bufferStorageKey(userId, parcelId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -69,21 +70,30 @@ function readBufferedPings(parcelId: string): BufferedGpsPing[] {
   }
 }
 
-function writeBufferedPings(parcelId: string, list: BufferedGpsPing[]) {
-  if (typeof window === "undefined") return;
+function writeBufferedPings(
+  userId: string | null,
+  parcelId: string,
+  list: BufferedGpsPing[]
+) {
+  if (typeof window === "undefined" || !userId) return;
   try {
     const trimmed = list.slice(-MAX_BUFFERED_PINGS);
     if (trimmed.length === 0) {
-      window.localStorage.removeItem(bufferStorageKey(parcelId));
+      window.localStorage.removeItem(bufferStorageKey(userId, parcelId));
     } else {
       window.localStorage.setItem(
-        bufferStorageKey(parcelId),
+        bufferStorageKey(userId, parcelId),
         JSON.stringify(trimmed)
       );
     }
   } catch {
     // Ignore quota errors gracefully; in-memory state still works
   }
+}
+
+function isTerminalTrackerAuthOrStateError(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  return status === 401 || status === 403 || status === 409;
 }
 
 function isNetworkFailure(err: unknown): boolean {
@@ -111,6 +121,7 @@ export function useActiveTripTracker({
   disclosureAccepted,
   onPingRecorded,
 }: UseActiveTripTrackerOptions) {
+  const userId = useSessionStore((s) => s.userId);
   const clampedIntervalSec = Math.min(
     60,
     Math.max(30, Math.round(intervalSeconds || 45))
@@ -128,6 +139,10 @@ export function useActiveTripTracker({
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const statusRef = useRef<TrackerStatus>(status);
   const onPingRecordedRef = useRef(onPingRecorded);
+  const tabIdRef = useRef<string>(
+    `tab-${Math.random().toString(36).slice(2, 10)}`
+  );
+  const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     statusRef.current = status;
@@ -137,14 +152,14 @@ export function useActiveTripTracker({
     onPingRecordedRef.current = onPingRecorded;
   }, [onPingRecorded]);
 
-  // Load initial buffer count for selected parcel
+  // Load initial user-scoped buffer count for selected parcel (P4-F06)
   useEffect(() => {
-    if (!parcelId) {
+    if (!parcelId || !userId) {
       setBufferedCount(0);
       return;
     }
-    setBufferedCount(readBufferedPings(parcelId).length);
-  }, [parcelId]);
+    setBufferedCount(readBufferedPings(userId, parcelId).length);
+  }, [parcelId, userId]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -155,20 +170,20 @@ export function useActiveTripTracker({
 
   const queuePingLocally = useCallback(
     (ping: BufferedGpsPing) => {
-      if (!parcelId) return;
-      const existing = readBufferedPings(parcelId);
+      if (!parcelId || !userId) return;
+      const existing = readBufferedPings(userId, parcelId);
       const next = [...existing, ping].slice(-MAX_BUFFERED_PINGS);
-      writeBufferedPings(parcelId, next);
+      writeBufferedPings(userId, parcelId, next);
       setBufferedCount(next.length);
     },
-    [parcelId]
+    [parcelId, userId]
   );
 
   const flushBufferedPings = useCallback(async () => {
-    if (!parcelId) return;
+    if (!parcelId || !userId) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
-    const queued = readBufferedPings(parcelId);
+    const queued = readBufferedPings(userId, parcelId);
     if (queued.length === 0) return;
 
     setFlushing(true);
@@ -189,7 +204,11 @@ export function useActiveTripTracker({
           if (isNetworkFailure(err)) {
             remaining.push(...chunk);
           } else {
-            // Non-network rejection (e.g., parcel already delivered) — drop stale buffered pings
+            // Non-network rejection (e.g., parcel already delivered or auth lost) — drop stale buffered pings
+            if (isTerminalTrackerAuthOrStateError(err)) {
+              clearTimer();
+              setStatus("stopped");
+            }
             setLastError(
               err instanceof Error
                 ? err.message
@@ -199,15 +218,21 @@ export function useActiveTripTracker({
         }
       }
 
-      writeBufferedPings(parcelId, remaining);
+      writeBufferedPings(userId, parcelId, remaining);
       setBufferedCount(remaining.length);
     } finally {
       setFlushing(false);
     }
-  }, [parcelId]);
+  }, [clearTimer, parcelId, userId]);
 
   const sendPing = useCallback(
     async (ping: BufferedGpsPing) => {
+      if (!userId) {
+        clearTimer();
+        setStatus("stopped");
+        return;
+      }
+
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         queuePingLocally(ping);
         setLastPing({
@@ -231,7 +256,7 @@ export function useActiveTripTracker({
         onPingRecordedRef.current?.(res);
 
         // Opportunistically flush any earlier buffered pings once connected
-        if (parcelId && readBufferedPings(parcelId).length > 0) {
+        if (parcelId && readBufferedPings(userId, parcelId).length > 0) {
           void flushBufferedPings();
         }
       } catch (err) {
@@ -249,13 +274,18 @@ export function useActiveTripTracker({
             "Network signal lost — GPS ping buffered locally and will auto-send when back online."
           );
         } else {
+          // Stop tracking immediately on 401/403/409 (logout, suspension, or parcel no longer IN_TRANSIT)
+          if (isTerminalTrackerAuthOrStateError(err)) {
+            clearTimer();
+            setStatus("stopped");
+          }
           setLastError(
             err instanceof Error ? err.message : "Failed to send GPS update."
           );
         }
       }
     },
-    [flushBufferedPings, parcelId, queuePingLocally]
+    [clearTimer, flushBufferedPings, parcelId, queuePingLocally, userId]
   );
 
   const captureBrowserFix = useCallback(
@@ -342,6 +372,11 @@ export function useActiveTripTracker({
     clearTimer();
     setWasBackgrounded(false);
     setStatus("requesting_permission");
+    channelRef.current?.postMessage({
+      type: "TRACKER_CLAIMED",
+      tabId: tabIdRef.current,
+      parcelId,
+    });
     captureBrowserFix("WEB_GEOLOCATION");
 
     timerRef.current = setInterval(() => {
@@ -406,15 +441,53 @@ export function useActiveTripTracker({
     [captureBrowserFix, parcelId, parcelStatus, sendPing, tripId]
   );
 
-  // Stop tracking automatically if parcel is no longer IN_TRANSIT or on unmount
+  // Stop tracking automatically if user logs out, parcel is no longer IN_TRANSIT, or another tab takes over (P4-F06)
   useEffect(() => {
-    if (parcelStatus && parcelStatus !== "IN_TRANSIT") {
+    if (!userId || (parcelStatus && parcelStatus !== "IN_TRANSIT")) {
       clearTimer();
-      if (statusRef.current === "tracking" || statusRef.current === "paused") {
+      if (
+        statusRef.current === "tracking" ||
+        statusRef.current === "paused" ||
+        statusRef.current === "requesting_permission"
+      ) {
         setStatus("stopped");
       }
     }
-  }, [clearTimer, parcelStatus]);
+  }, [clearTimer, parcelStatus, userId]);
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof BroadcastChannel === "undefined" ||
+      !parcelId
+    ) {
+      return;
+    }
+    const channel = new BroadcastChannel(`cc_trip_tracker_${parcelId}`);
+    channelRef.current = channel;
+    channel.onmessage = (event) => {
+      const msg = event.data as { type?: string; tabId?: string } | null;
+      if (
+        msg?.type === "TRACKER_CLAIMED" &&
+        msg.tabId &&
+        msg.tabId !== tabIdRef.current &&
+        (statusRef.current === "tracking" ||
+          statusRef.current === "requesting_permission")
+      ) {
+        clearTimer();
+        setStatus("paused");
+        setLastError(
+          "Live GPS tracking was taken over by another open tab for this parcel."
+        );
+      }
+    };
+    return () => {
+      channel.close();
+      if (channelRef.current === channel) {
+        channelRef.current = null;
+      }
+    };
+  }, [clearTimer, parcelId]);
 
   useEffect(() => {
     return () => {

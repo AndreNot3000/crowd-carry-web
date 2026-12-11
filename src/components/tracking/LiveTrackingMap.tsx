@@ -429,6 +429,21 @@ export function LiveTrackingMap({
     ? pings.find((p) => p.id === selectedPingId) ?? null
     : null;
 
+  // Hardening (P4-F08): explicitly distinguish stale last-known coordinates (>10m old) from live GPS
+  const locationAgeMinutes = lastKnownLocation
+    ? Math.max(
+        0,
+        Math.floor(
+          (Date.now() - new Date(lastKnownLocation.recordedAt).getTime()) /
+            60_000
+        )
+      )
+    : null;
+  const isStaleLocation =
+    parcelStatus === "IN_TRANSIT" &&
+    locationAgeMinutes !== null &&
+    locationAgeMinutes >= 10;
+
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {/* Top Telemetry HUD Strip */}
@@ -440,6 +455,11 @@ export function LiveTrackingMap({
             <span className={`h-2 w-2 rounded-full ${badge.dot}`} />
             {badge.label}
           </span>
+          {isStaleLocation && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+              STALE LOCATION ({locationAgeMinutes}m ago)
+            </span>
+          )}
           <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-semibold text-slate-800">
             <Clock className="h-3.5 w-3.5 text-[#0b6e4f]" />
             {formatEtaLabel(parcelStatus, estimatedEtaMinutes)}

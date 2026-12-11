@@ -157,8 +157,16 @@ export function useParcelLiveTracking({
           }
         };
 
+        let hasConnectedOnce = false;
+
         socket.on("connect", () => {
+          const isReconnect = hasConnectedOnce;
+          hasConnectedOnce = true;
           void subscribeRoom();
+          // Hardening (P4-F08): re-sync REST snapshot after Socket.IO reconnect to recover missed events
+          if (isReconnect && !skipInitialFetch && !deliveryPortalToken) {
+            void refresh();
+          }
         });
 
         socket.on("disconnect", () => {
@@ -192,12 +200,30 @@ export function useParcelLiveTracking({
               const exists = prev.pings.some((p) => p.id === incomingPoint.id);
               const nextPings = exists
                 ? prev.pings
-                : [...prev.pings, incomingPoint].slice(-120);
+                : [...prev.pings, incomingPoint]
+                    .sort(
+                      (a, b) =>
+                        new Date(a.recordedAt).getTime() -
+                        new Date(b.recordedAt).getTime()
+                    )
+                    .slice(-120);
+
+              // Hardening (P4-F08): never allow an older delayed ping to overwrite newer live location
+              const currentTs = prev.lastKnownLocation
+                ? new Date(prev.lastKnownLocation.recordedAt).getTime()
+                : 0;
+              const incomingTs = new Date(incomingPoint.recordedAt).getTime();
+              const isNewer = incomingTs >= currentTs;
+
               return {
                 ...prev,
-                remainingKm: ev.remainingKm,
-                estimatedEtaMinutes: ev.estimatedEtaMinutes,
-                lastKnownLocation: incomingPoint,
+                remainingKm: isNewer ? ev.remainingKm : prev.remainingKm,
+                estimatedEtaMinutes: isNewer
+                  ? ev.estimatedEtaMinutes
+                  : prev.estimatedEtaMinutes,
+                lastKnownLocation: isNewer
+                  ? incomingPoint
+                  : prev.lastKnownLocation,
                 pings: nextPings,
               };
             });

@@ -532,7 +532,7 @@ export function CustodyTimeline({
 
       {/* Honest PRD Tamper-Evidence Disclaimer */}
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
-        <strong>Evidentiary Integrity Note:</strong>{" "}
+        <strong>Application-Generated Evidence Record (Not Independently Notarized):</strong>{" "}
         {legalDisclaimer ||
           "Cryptographic SHA-256 hash-chaining and append-only database triggers make tampering and post-hoc record modification detectable; digital records do not physically prevent package tampering."}
       </div>

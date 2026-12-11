@@ -104,7 +104,11 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || `API Error ${res.status}`);
+    const err = new Error(body.message || `API Error ${res.status}`) as Error & {
+      status?: number;
+    };
+    err.status = res.status;
+    throw err;
   }
   return res.json() as Promise<T>;
 }
@@ -141,7 +145,11 @@ export async function apiFetchAuth<T>(
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.message || `API Error ${res.status}`);
+    const err = new Error(body.message || `API Error ${res.status}`) as Error & {
+      status?: number;
+    };
+    err.status = res.status;
+    throw err;
   }
   return res.json() as Promise<T>;
 }
