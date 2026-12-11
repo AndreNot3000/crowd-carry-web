@@ -67,9 +67,14 @@ export function HubDashboardOverview() {
           </p>
         </div>
 
-        <Link href="/hub/incoming">
-          <Button>Open Incoming &amp; Seal Binding</Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/hub/incoming">
+            <Button variant="outline">Incoming &amp; Seal Binding</Button>
+          </Link>
+          <Link href="/hub/scanner">
+            <Button>QR Scanner &amp; Handover</Button>
+          </Link>
+        </div>
       </div>
 
       {error && (
