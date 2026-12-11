@@ -73,3 +73,106 @@ export interface HealthStatusResponse {
     redis: "up" | "down";
   };
 }
+
+export const REALTIME_NAMESPACE = "/realtime" as const;
+
+export const REALTIME_CLIENT_EVENTS = {
+  PARCEL_JOIN: "parcel:join",
+  PARCEL_LEAVE: "parcel:leave",
+  OPS_JOIN: "ops:join",
+  OPS_LEAVE: "ops:leave",
+  HUB_JOIN: "hub:join",
+  HUB_LEAVE: "hub:leave",
+} as const;
+
+export const REALTIME_SERVER_EVENTS = {
+  PARCEL_TRACKING_UPDATED: "parcel:tracking_updated",
+  PARCEL_STATUS_CHANGED: "parcel:status_changed",
+  OPS_ANOMALY_DETECTED: "ops:anomaly_detected",
+  OPS_INCIDENT_CREATED: "ops:incident_created",
+  OPS_TAMPER_FLAGGED: "ops:tamper_flagged",
+  HUB_RESERVATION_UPDATED: "hub:reservation_updated",
+  REALTIME_ERROR: "realtime:error",
+} as const;
+
+export interface RealtimeAck {
+  ok: boolean;
+  room?: string;
+  parcelId?: string;
+  hubId?: string;
+  code?: "OK" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "INVALID_INPUT";
+  message?: string;
+}
+
+export interface ParcelJoinPayload {
+  parcelId: string;
+  deliveryPortalToken?: string;
+}
+
+export interface ParcelLeavePayload {
+  parcelId: string;
+}
+
+export interface HubJoinPayload {
+  hubId: string;
+}
+
+export interface ParcelTrackingUpdatedEvent {
+  parcelId: string;
+  trackingCode: string;
+  tripId: string | null;
+  pingId: string;
+  lat: number;
+  lng: number;
+  speedKmh: number | null;
+  accuracyM: number | null;
+  source: string;
+  remainingKm: number;
+  estimatedEtaMinutes: number;
+  recordedAt: string;
+}
+
+export interface ParcelStatusChangedEvent {
+  parcelId: string;
+  trackingCode: string;
+  fromStatus: ParcelStatus | string | null;
+  toStatus: ParcelStatus | string;
+  hubId?: string | null;
+  hubCode?: string | null;
+  sealCode?: string | null;
+  occurredAt: string;
+}
+
+export interface OpsAnomalyDetectedEvent {
+  parcelId: string;
+  trackingCode: string;
+  tripId: string | null;
+  pingId?: string | null;
+  anomalyType: string;
+  severity: "MEDIUM" | "HIGH" | "CRITICAL";
+  message: string;
+  lat?: number | null;
+  lng?: number | null;
+  detectedAt: string;
+}
+
+export interface OpsIncidentCreatedEvent {
+  incidentId: string;
+  parcelId: string | null;
+  trackingCode?: string | null;
+  hubId?: string | null;
+  hubCode?: string | null;
+  category: IncidentCategory | string;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  description: string;
+  createdAt: string;
+}
+
+export interface HubReservationUpdatedEvent {
+  hubId: string;
+  parcelId: string;
+  trackingCode?: string;
+  reservationId?: string;
+  status: string;
+  updatedAt: string;
+}
