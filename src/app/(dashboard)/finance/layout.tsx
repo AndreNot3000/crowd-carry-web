@@ -5,7 +5,10 @@ import { Role } from "@crowdcarry/shared-types";
 import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
-const FINANCE_NAV = [{ href: "/finance", label: "Finance Overview" }];
+const FINANCE_NAV = [
+  { href: "/finance", label: "Finance Overview" },
+  { href: "/finance/disputes", label: "Disputes & Refunds" },
+];
 
 export default function FinanceLayout({
   children,

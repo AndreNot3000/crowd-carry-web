@@ -11,6 +11,7 @@ const SHIPPER_NAV = [
   { href: "/shipper/create", label: "Create Parcel" },
   { href: "/shipper/parcels", label: "My Parcels" },
   { href: "/shipper/payments", label: "Payment History" },
+  { href: "/shipper/disputes", label: "Disputes" },
   { href: "/apply-carrier", label: "Become a Carrier" },
   { href: "/send-a-package", label: "Shipping Guide" },
 ];
