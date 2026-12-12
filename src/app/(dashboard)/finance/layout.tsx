@@ -6,8 +6,11 @@ import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
 const FINANCE_NAV = [
-  { href: "/finance", label: "Finance Overview" },
-  { href: "/finance/disputes", label: "Disputes & Refunds" },
+  { href: "/finance", label: "Reconciliation" },
+  { href: "/finance/ledger", label: "Ledger Explorer" },
+  { href: "/finance/payouts", label: "Payouts Monitor" },
+  { href: "/finance/refunds", label: "Refund Console" },
+  { href: "/finance/disputes", label: "Disputes & Holds" },
 ];
 
 export default function FinanceLayout({
