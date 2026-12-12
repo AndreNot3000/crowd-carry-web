@@ -253,6 +253,12 @@ export function CarrierWalletWorkspace() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/carrier/payouts">
+            <Button size="sm">
+              <Wallet className="mr-1.5 h-4 w-4" />
+              Withdraw Funds
+            </Button>
+          </Link>
           <Link href="/carrier/earnings">
             <Button variant="outline" size="sm">
               <TrendingUp className="mr-1.5 h-4 w-4" />
