@@ -11,6 +11,8 @@ const CARRIER_NAV = [
   { href: "/carrier/work", label: "Find Work" },
   { href: "/carrier/reservations", label: "My Reservations" },
   { href: "/carrier/active-delivery", label: "Active Delivery & GPS" },
+  { href: "/carrier/earnings", label: "Earnings" },
+  { href: "/carrier/wallet", label: "Wallet & Ledger" },
   { href: "/carrier/digital-id", label: "Digital Carrier ID" },
   { href: "/become-a-carrier", label: "Eligibility Rules" },
 ];
