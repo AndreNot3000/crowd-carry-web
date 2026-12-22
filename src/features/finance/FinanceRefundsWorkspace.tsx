@@ -57,6 +57,7 @@ export function FinanceRefundsWorkspace() {
     null
   );
   const [reason, setReason] = useState("");
+  const [confirmChecked, setConfirmChecked] = useState(false);
   const [refunding, setRefunding] = useState(false);
 
   const load = useCallback(async (st: string) => {
@@ -85,6 +86,10 @@ export function FinanceRefundsWorkspace() {
       setError("Please enter a compliance refund reason (min 5 characters).");
       return;
     }
+    if (!confirmChecked) {
+      setError("Please confirm you have verified this irreversible Paystack refund.");
+      return;
+    }
 
     setRefunding(true);
     setError(null);
@@ -104,6 +109,7 @@ export function FinanceRefundsWorkspace() {
       );
       setSelectedPaymentId(null);
       setReason("");
+      setConfirmChecked(false);
       await load(status);
     } catch (err) {
       setError((err as Error).message || "Failed to process Paystack refund.");
@@ -168,8 +174,24 @@ export function FinanceRefundsWorkspace() {
                   minLength={5}
                 />
               </div>
+              <label className="flex items-start gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-rose-900">
+                <input
+                  type="checkbox"
+                  checked={confirmChecked}
+                  onChange={(e) => setConfirmChecked(e.target.checked)}
+                  className="mt-0.5 rounded border-rose-300 text-rose-700"
+                />
+                <span>
+                  I confirm this Paystack refund &amp; double-entry reversal is
+                  authorized and irreversible.
+                </span>
+              </label>
               <div className="flex gap-2">
-                <Button type="submit" size="sm" disabled={refunding}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={refunding || !confirmChecked}
+                >
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                   {refunding ? "Issuing Refund…" : "Execute Refund"}
                 </Button>
@@ -180,6 +202,7 @@ export function FinanceRefundsWorkspace() {
                   onClick={() => {
                     setSelectedPaymentId(null);
                     setReason("");
+                    setConfirmChecked(false);
                   }}
                 >
                   Cancel

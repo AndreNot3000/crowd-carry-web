@@ -96,11 +96,19 @@ export function CarrierPayoutsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Add Bank Account form state
+  // Add Bank Account 2-step confirmation form state
   const [showAddBank, setShowAddBank] = useState(false);
   const [selectedBankCode, setSelectedBankCode] = useState("058");
   const [accountNumber, setAccountNumber] = useState("");
   const [setPrimary, setSetPrimary] = useState(true);
+  const [resolvingBank, setResolvingBank] = useState(false);
+  const [resolvedPreview, setResolvedPreview] = useState<{
+    bankCode: string;
+    bankName: string;
+    accountMasked: string;
+    accountName: string;
+    provider: string;
+  } | null>(null);
   const [addingBank, setAddingBank] = useState(false);
 
   // Request Payout form state
@@ -142,13 +150,46 @@ export function CarrierPayoutsWorkspace() {
     void loadAll();
   }, [loadAll]);
 
-  async function handleAddBank(e: React.FormEvent) {
+  async function handleResolveBank(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
     const cleaned = accountNumber.replace(/\D/g, "");
     if (cleaned.length !== 10) {
       setError("Please enter a valid 10-digit Nigerian NUBAN account number.");
+      return;
+    }
+
+    setResolvingBank(true);
+    try {
+      const preview = await apiFetchAuth<{
+        bankCode: string;
+        bankName: string;
+        accountMasked: string;
+        accountName: string;
+        provider: string;
+      }>("/wallet/bank-accounts/resolve", {
+        method: "POST",
+        body: JSON.stringify({
+          bankCode: selectedBankCode,
+          accountNumber: cleaned,
+        }),
+      });
+      setResolvedPreview(preview);
+    } catch (err) {
+      setResolvedPreview(null);
+      setError((err as Error).message || "Could not verify bank account name.");
+    } finally {
+      setResolvingBank(false);
+    }
+  }
+
+  async function handleConfirmAddBank() {
+    setError(null);
+    setSuccessMsg(null);
+    const cleaned = accountNumber.replace(/\D/g, "");
+    if (cleaned.length !== 10 || !resolvedPreview) {
+      setError("Please verify your 10-digit NUBAN account name first.");
       return;
     }
 
@@ -169,11 +210,12 @@ export function CarrierPayoutsWorkspace() {
         `Verified & linked ${res.bankAccount.bankName} (${res.bankAccount.accountMasked} — ${res.bankAccount.accountName}).`
       );
       setAccountNumber("");
+      setResolvedPreview(null);
       setShowAddBank(false);
       setPayoutBankId(res.bankAccount.id);
       await loadAll();
     } catch (err) {
-      setError((err as Error).message || "Could not verify bank account.");
+      setError((err as Error).message || "Could not save bank account.");
     } finally {
       setAddingBank(false);
     }
@@ -500,7 +542,7 @@ export function CarrierPayoutsWorkspace() {
           <CardContent className="space-y-4 p-5">
             {showAddBank && (
               <form
-                onSubmit={handleAddBank}
+                onSubmit={handleResolveBank}
                 className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
               >
                 <h3 className="text-sm font-semibold text-slate-900">
@@ -512,7 +554,10 @@ export function CarrierPayoutsWorkspace() {
                   </label>
                   <select
                     value={selectedBankCode}
-                    onChange={(e) => setSelectedBankCode(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedBankCode(e.target.value);
+                      setResolvedPreview(null);
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
                     required
                   >
@@ -534,9 +579,12 @@ export function CarrierPayoutsWorkspace() {
                     maxLength={10}
                     placeholder="0123456789"
                     value={accountNumber}
-                    onChange={(e) =>
-                      setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 10))
-                    }
+                    onChange={(e) => {
+                      setAccountNumber(
+                        e.target.value.replace(/\D/g, "").slice(0, 10)
+                      );
+                      setResolvedPreview(null);
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900"
                     required
                   />
@@ -552,11 +600,46 @@ export function CarrierPayoutsWorkspace() {
                   Set as primary payout account
                 </label>
 
-                <Button type="submit" size="sm" disabled={addingBank}>
-                  {addingBank
-                    ? "Verifying with Paystack…"
-                    : "Verify & Save Bank Account"}
-                </Button>
+                {resolvedPreview ? (
+                  <div className="space-y-2.5 rounded-lg border border-emerald-300 bg-white p-3">
+                    <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                      Step 2 — Confirm Verified Account Name
+                    </div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {resolvedPreview.accountName}
+                    </div>
+                    <div className="font-mono text-xs text-slate-600">
+                      {resolvedPreview.bankName} • {resolvedPreview.accountMasked}
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={addingBank}
+                        onClick={() => void handleConfirmAddBank()}
+                      >
+                        {addingBank
+                          ? "Saving Bank Account…"
+                          : "Confirm & Link Bank Account"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={addingBank}
+                        onClick={() => setResolvedPreview(null)}
+                      >
+                        Edit Details
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button type="submit" size="sm" disabled={resolvingBank}>
+                    {resolvingBank
+                      ? "Resolving Account Name…"
+                      : "Step 1: Verify Account Name"}
+                  </Button>
+                )}
               </form>
             )}
 

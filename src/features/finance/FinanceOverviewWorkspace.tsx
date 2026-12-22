@@ -40,6 +40,18 @@ interface TrialBalanceAccount {
 interface ReconciliationResponse {
   currency: string;
   reconciledAt: string;
+  differenceKobo?: number;
+  equationDifferenceKobo?: number;
+  systemAccounts?: {
+    paystackClearingKobo: number;
+    shipperFundsHeldKobo: number;
+    disputeHoldKobo: number;
+    payoutInFlightKobo: number;
+    platformRevenueKobo: number;
+    insuranceReserveKobo: number;
+    carrierRecoveryReceivableKobo: number;
+  };
+  externalReconciliationNote?: string;
   trialBalance: {
     balanced: boolean;
     accountingEquationBalanced: boolean;
@@ -217,9 +229,36 @@ export function FinanceOverviewWorkspace() {
             </p>
             <p className="text-xs text-slate-600">
               Total Debits: {formatNaira(tb.totalDebitsKobo)} • Total Credits:{" "}
-              {formatNaira(tb.totalCreditsKobo)} •{" "}
-              {tb.accountCount} active financial accounts
+              {formatNaira(tb.totalCreditsKobo)} • Difference:{" "}
+              <span className="font-mono font-semibold text-emerald-800">
+                {formatNaira(data.differenceKobo ?? tb.totalDebitsKobo - tb.totalCreditsKobo)}
+              </span>{" "}
+              • {tb.accountCount} active financial accounts
             </p>
+            {data.systemAccounts && (
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-slate-700">
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono">
+                  Paystack Clearing: {formatNaira(data.systemAccounts.paystackClearingKobo)}
+                </span>
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono">
+                  Shipper Held: {formatNaira(data.systemAccounts.shipperFundsHeldKobo)}
+                </span>
+                <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono">
+                  Payout In-Flight: {formatNaira(data.systemAccounts.payoutInFlightKobo)}
+                </span>
+                {data.systemAccounts.carrierRecoveryReceivableKobo > 0 && (
+                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 font-mono font-semibold text-rose-800">
+                    Carrier Recovery Receivable:{" "}
+                    {formatNaira(data.systemAccounts.carrierRecoveryReceivableKobo)}
+                  </span>
+                )}
+              </div>
+            )}
+            {data.externalReconciliationNote && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                {data.externalReconciliationNote}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Link href="/finance/ledger">

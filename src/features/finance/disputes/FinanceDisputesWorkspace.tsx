@@ -80,6 +80,10 @@ export function FinanceDisputesWorkspace() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [notesById, setNotesById] = useState<Record<string, string>>({});
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    disputeId: string;
+    action: "RESOLVED_REFUND" | "RESOLVED_RELEASE";
+  } | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
 
   const loadDisputes = useCallback(async (filter: string) => {
@@ -135,6 +139,7 @@ export function FinanceDisputesWorkspace() {
             : "Dispute marked as INVESTIGATING and logged to AuditLog.";
 
       setSuccessMsg(`${res.dispute.parcel?.trackingCode || disputeId}: ${detail}`);
+      setPendingConfirm(null);
       await loadDisputes(statusFilter);
     } catch (err) {
       setError((err as Error).message || "Failed to update dispute.");
@@ -312,7 +317,10 @@ export function FinanceDisputesWorkspace() {
                           variant="outline"
                           disabled={busy}
                           onClick={() =>
-                            void handleAction(d.id, "RESOLVED_REFUND")
+                            setPendingConfirm({
+                              disputeId: d.id,
+                              action: "RESOLVED_REFUND",
+                            })
                           }
                           className="border-rose-300 text-rose-800 hover:bg-rose-50"
                         >
@@ -323,13 +331,44 @@ export function FinanceDisputesWorkspace() {
                           size="sm"
                           disabled={busy}
                           onClick={() =>
-                            void handleAction(d.id, "RESOLVED_RELEASE")
+                            setPendingConfirm({
+                              disputeId: d.id,
+                              action: "RESOLVED_RELEASE",
+                            })
                           }
                         >
                           <Unlock className="mr-1.5 h-3.5 w-3.5" />
                           Resolve → Release to Carrier Available
                         </Button>
                       </div>
+                      {pendingConfirm?.disputeId === d.id && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
+                          <span className="font-medium">
+                            {pendingConfirm.action === "RESOLVED_REFUND"
+                              ? `Confirm irreversible Paystack refund of ${formatNaira(d.parcel?.priceTotalKobo ?? 0)} to shipper?`
+                              : `Confirm irreversible release of ${formatNaira(d.parcel?.carrierPayoutKobo ?? 0)} to carrier Available Balance?`}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleAction(d.id, pendingConfirm.action)
+                              }
+                            >
+                              {busy ? "Executing…" : "Confirm Decision"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => setPendingConfirm(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs text-emerald-950">
