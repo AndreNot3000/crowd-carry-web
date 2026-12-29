@@ -159,12 +159,20 @@ export interface OpsAnomalyDetectedEvent {
 export interface OpsIncidentCreatedEvent {
   incidentId: string;
   parcelId: string | null;
+  tripId?: string | null;
   trackingCode?: string | null;
   hubId?: string | null;
   hubCode?: string | null;
+  reporterId?: string | null;
+  reporterName?: string | null;
+  reporterPhone?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   category: IncidentCategory | string;
   severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
   description: string;
+  slaDeadline?: string | null;
+  legalSupportActivated?: boolean;
   createdAt: string;
 }
 
