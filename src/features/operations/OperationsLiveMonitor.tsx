@@ -5,8 +5,10 @@ import {
   type OpsAnomalyDetectedEvent,
   type OpsIncidentCreatedEvent,
 } from "@crowdcarry/shared-types";
+import Link from "next/link";
 import {
   AlertTriangle,
+  Clock,
   MapPin,
   Radar,
   Radio,
@@ -14,7 +16,10 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
-import { LiveTrackingMap } from "@/components/tracking/LiveTrackingMap";
+import {
+  LiveTrackingMap,
+  type MapSosPin,
+} from "@/components/tracking/LiveTrackingMap";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import {
   useParcelLiveTracking,
@@ -59,8 +64,36 @@ interface OpsAlertFeedItem {
   timestamp: string;
 }
 
+interface OpsOpenSosPin {
+  id: string;
+  category: string;
+  severity: string;
+  status: string;
+  description: string;
+  lat: number;
+  lng: number;
+  slaDeadline: string | null;
+  slaRemainingSeconds: number | null;
+  slaBreached: boolean;
+  slaNearBreach: boolean;
+  reporter?: { fullName: string | null; phone: string } | null;
+  parcel?: { id: string; trackingCode: string } | null;
+}
+
+interface OpsRecentAnomaly {
+  id: string;
+  parcelId: string;
+  trackingCode: string | null;
+  anomalyAlert: string;
+  lat: number;
+  lng: number;
+  recordedAt: string;
+}
+
 export function OperationsLiveMonitor() {
   const [shipments, setShipments] = useState<OpsActiveShipment[]>([]);
+  const [openSosPins, setOpenSosPins] = useState<OpsOpenSosPin[]>([]);
+  const [recentAnomalies, setRecentAnomalies] = useState<OpsRecentAnomaly[]>([]);
   const [selectedParcelId, setSelectedParcelId] = useState<string | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -75,14 +108,25 @@ export function OperationsLiveMonitor() {
     setLoadingList(true);
     setListError(null);
     try {
-      const res = await apiFetchAuth<{
-        trackingIntervalSeconds: number;
-        shipments: OpsActiveShipment[];
-      }>("/tracking/ops/active");
-      setShipments(res.shipments);
+      const [activeRes, overviewRes] = await Promise.all([
+        apiFetchAuth<{
+          trackingIntervalSeconds: number;
+          shipments: OpsActiveShipment[];
+        }>("/tracking/ops/active"),
+        apiFetchAuth<{
+          openSosPins: OpsOpenSosPin[];
+          recentAnomalies: OpsRecentAnomaly[];
+        }>("/ops/live-overview").catch(() => ({
+          openSosPins: [] as OpsOpenSosPin[],
+          recentAnomalies: [] as OpsRecentAnomaly[],
+        })),
+      ]);
+      setShipments(activeRes.shipments);
+      setOpenSosPins(overviewRes.openSosPins || []);
+      setRecentAnomalies(overviewRes.recentAnomalies || []);
       setSelectedParcelId((prev) => {
-        if (prev && res.shipments.some((s) => s.id === prev)) return prev;
-        return res.shipments[0]?.id ?? null;
+        if (prev && activeRes.shipments.some((s) => s.id === prev)) return prev;
+        return activeRes.shipments[0]?.id ?? null;
       });
     } catch (err) {
       setListError((err as Error).message);
@@ -163,7 +207,10 @@ export function OperationsLiveMonitor() {
 
         socket.on(
           REALTIME_SERVER_EVENTS.OPS_INCIDENT_CREATED,
-          pushIncident("INCIDENT")
+          (ev: OpsIncidentCreatedEvent) => {
+            pushIncident("INCIDENT")(ev);
+            void loadShipments();
+          }
         );
         socket.on(
           REALTIME_SERVER_EVENTS.OPS_TAMPER_FLAGGED,
@@ -214,6 +261,16 @@ export function OperationsLiveMonitor() {
       setScanning(false);
     }
   };
+
+  const mapSosPins: MapSosPin[] = openSosPins.map((p) => ({
+    id: p.id,
+    lat: p.lat,
+    lng: p.lng,
+    category: p.category,
+    severity: p.severity,
+    status: p.status,
+    label: p.reporter?.fullName || p.parcel?.trackingCode || undefined,
+  }));
 
   return (
     <div className="space-y-6">
@@ -364,6 +421,7 @@ export function OperationsLiveMonitor() {
               estimatedEtaMinutes={selectedTracking.estimatedEtaMinutes}
               parcelStatus={selectedTracking.parcel.status}
               connectionState={parcelSocketState}
+              sosPins={mapSosPins}
               heightClassName="h-[380px] md:h-[440px]"
             />
           ) : (
@@ -376,16 +434,94 @@ export function OperationsLiveMonitor() {
             </Card>
           )}
 
+          {/* Open SOS Pins Panel */}
+          <Card className={openSosPins.length > 0 ? "border-rose-300" : undefined}>
+            <CardHeader className="border-b border-slate-100 pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <ShieldAlert className="h-4 w-4 text-rose-600" />
+                  Active SOS Emergency Pins ({openSosPins.length})
+                </h2>
+                <Link
+                  href="/operations/incidents"
+                  className="text-xs font-bold text-rose-700 hover:underline"
+                >
+                  Open Incident Triage Queue →
+                </Link>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-3">
+              {openSosPins.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No open carrier SOS pins on the map right now.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto">
+                  {openSosPins.map((pin) => (
+                    <div
+                      key={pin.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                        pin.slaNearBreach || pin.slaBreached
+                          ? "border-rose-500 bg-rose-50"
+                          : "border-rose-200 bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-rose-900">
+                          [{pin.severity}] {pin.category.replace(/_/g, " ")} ·{" "}
+                          {pin.status}
+                        </div>
+                        <div className="font-mono text-[10px] text-slate-600">
+                          GPS: {pin.lat.toFixed(4)}, {pin.lng.toFixed(4)} ·{" "}
+                          {pin.reporter?.fullName || pin.reporter?.phone || "Carrier"}
+                          {pin.parcel?.trackingCode
+                            ? ` · ${pin.parcel.trackingCode}`
+                            : ""}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {pin.status === "OPEN" && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                              pin.slaBreached || pin.slaNearBreach
+                                ? "animate-pulse bg-rose-600 text-white"
+                                : "bg-amber-100 text-amber-900"
+                            }`}
+                          >
+                            <Clock className="h-3 w-3" />
+                            {pin.slaBreached
+                              ? "SLA BREACHED"
+                              : `${Math.max(0, Math.ceil((pin.slaRemainingSeconds ?? 0) / 60))}m left`}
+                          </span>
+                        )}
+                        {pin.parcel?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedParcelId(pin.parcel!.id)}
+                            className="rounded-lg border border-rose-300 bg-white px-2 py-0.5 text-[10px] font-bold text-rose-800 hover:bg-rose-100"
+                          >
+                            Focus
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Real-Time Operations Anomaly & Tamper Alert Feed */}
           <Card>
             <CardHeader className="border-b border-slate-100 pb-3">
               <h2 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <ShieldAlert className="h-4 w-4 text-rose-600" />
-                Live Anomaly &amp; Tamper Alert Feed ({alerts.length})
+                Live Anomaly &amp; Tamper Alert Feed (
+                {alerts.length + recentAnomalies.length})
               </h2>
             </CardHeader>
             <CardContent className="pt-3">
-              {alerts.length === 0 ? (
+              {alerts.length === 0 && recentAnomalies.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   Listening on <span className="font-mono">ops:alerts</span>.
                   Route deviations, prolonged stops, missing GPS signals, and
@@ -418,6 +554,33 @@ export function OperationsLiveMonitor() {
                         )}
                         <span className="font-mono text-[10px] text-rose-700">
                           {new Date(a.timestamp).toLocaleTimeString("en-NG")}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {recentAnomalies.map((anom) => (
+                    <div
+                      key={anom.id}
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-amber-950">
+                          [GPS ANOMALY] {anom.trackingCode || anom.parcelId.slice(0, 8)}
+                        </div>
+                        <div className="text-[11px] text-amber-900">
+                          {anom.anomalyAlert}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedParcelId(anom.parcelId)}
+                          className="rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          Focus Map
+                        </button>
+                        <span className="font-mono text-[10px] text-amber-800">
+                          {new Date(anom.recordedAt).toLocaleTimeString("en-NG")}
                         </span>
                       </div>
                     </div>

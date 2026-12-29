@@ -16,6 +16,16 @@ import type {
   TrackingPingPoint,
 } from "@/hooks/useParcelLiveTracking";
 
+export interface MapSosPin {
+  id: string;
+  lat: number;
+  lng: number;
+  category: string;
+  severity: string;
+  status: string;
+  label?: string;
+}
+
 export interface LiveTrackingMapProps {
   pickupHub: TrackingHubMarker;
   destinationHub: TrackingHubMarker;
@@ -26,6 +36,7 @@ export interface LiveTrackingMapProps {
   parcelStatus: string;
   connectionState?: RealtimeConnectionState;
   heightClassName?: string;
+  sosPins?: MapSosPin[];
 }
 
 let googleMapsOptionsInitialized = false;
@@ -95,6 +106,7 @@ export function LiveTrackingMap({
   parcelStatus,
   connectionState,
   heightClassName = "h-[360px] md:h-[420px]",
+  sosPins = [],
 }: LiveTrackingMapProps) {
   const apiKey = hasUsableGoogleMapsKey();
   const [mapMode, setMapMode] = useState<"GOOGLE" | "VECTOR">(
@@ -112,6 +124,7 @@ export function LiveTrackingMap({
   const corridorLineRef = useRef<google.maps.Polyline | null>(null);
   const trailLineRef = useRef<google.maps.Polyline | null>(null);
   const carrierMarkerRef = useRef<google.maps.Marker | null>(null);
+  const sosMarkersRef = useRef<google.maps.Marker[]>([]);
   const hasFittedBoundsRef = useRef(false);
 
   const fitGoogleBounds = useCallback(() => {
@@ -281,6 +294,8 @@ export function LiveTrackingMap({
       corridorLineRef.current?.setMap(null);
       trailLineRef.current?.setMap(null);
       carrierMarkerRef.current?.setMap(null);
+      for (const m of sosMarkersRef.current) m.setMap(null);
+      sosMarkersRef.current = [];
       googleMapRef.current = null;
     };
   }, [apiKey, mapMode, pickupHub.id, destinationHub.id]);
@@ -322,6 +337,30 @@ export function LiveTrackingMap({
       carrierMarkerRef.current?.setVisible(false);
     }
 
+    // Sync open SOS emergency pins on Google Maps
+    for (const m of sosMarkersRef.current) m.setMap(null);
+    sosMarkersRef.current = [];
+    if (typeof google !== "undefined" && sosPins.length > 0) {
+      for (const pin of sosPins) {
+        const marker = new google.maps.Marker({
+          map,
+          position: { lat: pin.lat, lng: pin.lng },
+          title: `SOS: ${pin.category} (${pin.severity})${pin.label ? ` — ${pin.label}` : ""}`,
+          label: { text: "!", color: "#ffffff", fontWeight: "800" },
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 12,
+            fillColor: "#e11d48",
+            fillOpacity: 1,
+            strokeColor: "#ffffff",
+            strokeWeight: 2.5,
+          },
+          zIndex: 999,
+        });
+        sosMarkersRef.current.push(marker);
+      }
+    }
+
     if (!hasFittedBoundsRef.current) {
       fitGoogleBounds();
       hasFittedBoundsRef.current = true;
@@ -345,6 +384,7 @@ export function LiveTrackingMap({
       { lat: pickupHub.lat, lng: pickupHub.lng },
       { lat: destinationHub.lat, lng: destinationHub.lng },
       ...pings.map((p) => ({ lat: p.lat, lng: p.lng })),
+      ...sosPins.map((s) => ({ lat: s.lat, lng: s.lng })),
     ];
     if (lastKnownLocation) {
       allPoints.push({ lat: lastKnownLocation.lat, lng: lastKnownLocation.lng });
@@ -404,6 +444,11 @@ export function LiveTrackingMap({
       ...toSvg(p.lat, p.lng),
     }));
 
+    const projectedSosPins = sosPins.map((s) => ({
+      ...s,
+      ...toSvg(s.lat, s.lng),
+    }));
+
     const polylineAttr = trailPoints.map((p) => `${p.x},${p.y}`).join(" ");
 
     // Scale bar: 100 px corresponds to kmSpan
@@ -419,10 +464,11 @@ export function LiveTrackingMap({
       hubBRadiusPx: metersToSvgRadius(destinationHub.geofenceRadiusM || 160),
       carrierPos,
       trailPoints,
+      projectedSosPins,
       polylineAttr,
       scaleBarKm,
     };
-  }, [pickupHub, destinationHub, pings, lastKnownLocation]);
+  }, [pickupHub, destinationHub, pings, lastKnownLocation, sosPins]);
 
   const badge = connectionBadge(connectionState);
   const selectedPing = selectedPingId
@@ -715,6 +761,59 @@ export function LiveTrackingMap({
                   </text>
                 </g>
               )}
+
+              {/* Open SOS Incident Pins */}
+              {vectorProjection.projectedSosPins.map((pin) => (
+                <g key={pin.id}>
+                  <circle
+                    cx={pin.x}
+                    cy={pin.y}
+                    r="22"
+                    fill="rgba(225, 29, 72, 0.3)"
+                  >
+                    <animate
+                      attributeName="r"
+                      values="12;26;12"
+                      dur="1.4s"
+                      repeatCount="indefinite"
+                    />
+                    <animate
+                      attributeName="opacity"
+                      values="0.85;0.15;0.85"
+                      dur="1.4s"
+                      repeatCount="indefinite"
+                    />
+                  </circle>
+                  <circle
+                    cx={pin.x}
+                    cy={pin.y}
+                    r="11"
+                    fill="#e11d48"
+                    stroke="#ffffff"
+                    strokeWidth="2.5"
+                  />
+                  <text
+                    x={pin.x}
+                    y={pin.y + 4}
+                    textAnchor="middle"
+                    fill="#ffffff"
+                    fontSize="11"
+                    fontWeight="900"
+                  >
+                    !
+                  </text>
+                  <text
+                    x={pin.x}
+                    y={pin.y - 16}
+                    textAnchor="middle"
+                    fill="#fecdd3"
+                    fontSize="10"
+                    fontWeight="800"
+                  >
+                    SOS · {pin.category.replace(/_/g, " ")}
+                  </text>
+                </g>
+              ))}
             </svg>
 
             {/* Compass & Scale Bar Overlay */}
