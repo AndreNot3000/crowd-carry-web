@@ -9,6 +9,7 @@ import { apiFetchAuth } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useSessionStore } from "@/stores/session.store";
 import { ROLE_HOME_MAP } from "@/features/auth/RoleGuard";
+import { NotificationBell } from "@/components/dashboard/NotificationBell";
 
 export interface RoleNavItem {
   href: string;
@@ -161,9 +162,12 @@ export function RoleShell({
             </div>
           </div>
 
-          <span className="rounded-full bg-emerald-100 px-3 py-0.5 font-mono text-[11px] font-bold text-emerald-900">
-            {roleBadge}
-          </span>
+          <div className="flex items-center gap-2.5">
+            <NotificationBell />
+            <span className="rounded-full bg-emerald-100 px-3 py-0.5 font-mono text-[11px] font-bold text-emerald-900">
+              {roleBadge}
+            </span>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
