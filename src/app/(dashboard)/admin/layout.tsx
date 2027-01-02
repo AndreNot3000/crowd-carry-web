@@ -6,8 +6,11 @@ import { RoleGuard } from "@/features/auth/RoleGuard";
 import { RoleShell } from "@/components/dashboard/RoleShell";
 
 const ADMIN_NAV = [
-  { href: "/admin", label: "Governance & Roles" },
+  { href: "/admin", label: "Analytics & Overview" },
+  { href: "/admin/users", label: "Users, Carriers & Parcels" },
   { href: "/admin/hubs", label: "Private Hubs & Operators" },
+  { href: "/admin/config", label: "System Configuration" },
+  { href: "/admin/audit-logs", label: "Audit Log Viewer" },
 ];
 
 export default function AdminLayout({
